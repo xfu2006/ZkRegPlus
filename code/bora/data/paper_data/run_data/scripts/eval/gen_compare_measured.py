@@ -111,7 +111,8 @@ def build_table(reef, bora_dna, zomb, bsame) -> str:
         + (r"For Zombie, net is the Spartan prove time summed over each "
            r"e-mail's accepted proofs, without key generation or verification. "
            r"In \textsc{Dlp}, both systems prove the same random Enron "
-           r"e-mails, padded to each length. BORA's compression is left out "
+           r"e-mails that BORA discharges, padded to each length. BORA's "
+           r"compression is left out "
            r"because the sample is too small to amortize the decider proof "
            r"cost. "
            if any(r.startswith(r"\textsc{Dlp}") for r in rows) else "")
