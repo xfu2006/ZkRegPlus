@@ -90,7 +90,29 @@ _FRAMEWORK = re.compile(r"^\s+framework\b[^\d]*(\d+)\s*$")
 _LOGUP_MEAS = re.compile(
     r"PERF 1012: logup query cost \(measured\) = (\d+)\s+qry_len = (\d+)")
 _PAIRCYCLE = re.compile(r"paircycle'[^\n]*\(stmt\s+(\d+)")
+# T1021: new logs lack paircycle'; use each job's Phase 2 marker.
+_JOB_PHASE = re.compile(r"^\[job (\d+)\].*PROGRESS fold \[Phase (\d+)\]")
+_JOB_PROVE = re.compile(r"^\[job (\d+)\].*prove_step cost: i: \d+, "
+                        r"circ_id: \d+, stmt_len: (\d+)")
 _PROVE = re.compile(r"prove_step cost: i: \d+, circ_id: (\d+), stmt_len: (\d+)")
+
+
+def cyclepair_stmts(text: str) -> set[int]:
+    """T1021: stmt_len of the CyclePair (Phase 2) prove steps."""
+    pc = _PAIRCYCLE.search(text)
+    if pc:
+        return {int(pc.group(1))}
+    phase: dict[str, str] = {}
+    out: set[int] = set()
+    for line in text.splitlines():
+        m = _JOB_PHASE.match(line)
+        if m:
+            phase[m.group(1)] = m.group(2)
+            continue
+        m = _JOB_PROVE.match(line)
+        if m and phase.get(m.group(1)) == "2":
+            out.add(int(m.group(2)))
+    return out
 
 
 def parse_log(text: str, dedup: str = "first") -> dict:
@@ -190,11 +212,10 @@ def parse_log(text: str, dedup: str = "first") -> dict:
 
     # corpus share = fraction of main folding steps per circuit; drop paircycle
     # steps (identified by their distinct small stmt_len).
-    pc = _PAIRCYCLE.search(text)
-    pc_stmt = int(pc.group(1)) if pc else None
+    pc_stmts = cyclepair_stmts(text)
     counts: dict[int, int] = {}
     for cid, stmt in _PROVE.findall(text):
-        if pc_stmt is not None and int(stmt) == pc_stmt:
+        if int(stmt) in pc_stmts:
             continue
         counts[int(cid)] = counts.get(int(cid), 0) + 1
     tot = sum(counts.values())

@@ -13,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import common                                   # noqa: E402
 import dna_reef_bora                            # noqa: E402
 import gen_compare_measured                     # noqa: E402
+import gen_component_cost                       # noqa: E402
 import gen_overall_perf                         # noqa: E402
 import gen_zombie_table                         # noqa: E402
 
@@ -105,6 +106,21 @@ class GeneratorTest(unittest.TestCase):
         self.assertIn(r"all arms & Zombie, 96 e-mails", w203)
         self.assertIn(r"BORA, 96 e-mails", w203)
         self.assertIn(r"$2.0$\,s", w203)            # 192 s over 96 e-mails
+
+    def test_cyclepair_stmts_from_phase2_marker(self):
+        # T1021: Phase 2 (CyclePair) prove steps are found without paircycle'.
+        log = ("[job 0] L PROGRESS fold [Phase 1] word 1 of 2\n"
+               "[job 0] L prove_step cost: i: 1, circ_id: 0, stmt_len: 9000\n"
+               "[job 0] L PROGRESS fold [Phase 2] word 1 of 2\n"
+               "[job 0] L prove_step cost: i: 1, circ_id: 0, stmt_len: 319\n")
+        self.assertEqual(gen_component_cost.cyclepair_stmts(log), {319})
+
+    def test_reef_bucket_total_sums_runs(self):
+        # T1021: exact sum of per-run rows; n x mean only without rows.
+        self.assertAlmostEqual(dna_reef_bora.bucket_total(
+            {"runs": [1.234, 2.345], "n": 2, "mean": 1.79}), 3.579)
+        self.assertAlmostEqual(dna_reef_bora.bucket_total(
+            {"n": 2, "mean": 1.79}), 3.58)
 
 
 if __name__ == "__main__":

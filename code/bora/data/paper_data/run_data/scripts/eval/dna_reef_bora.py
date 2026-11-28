@@ -74,6 +74,25 @@ def parse_reef_log(path: Path) -> dict:
             std=float(m.group(6)),
         )
 
+    # T1021: exact bucket total = sum of per-run total_net_time rows.
+    cur = None
+    for line in text.splitlines():
+        if line.startswith("=="):            # next report section
+            cur = None
+            continue
+        h = re.match(r"^--- (\S+) ---\s*$", line)
+        if h:
+            cur = h.group(1) if h.group(1) in out else None
+            continue
+        t = re.search(r"total_net_time=([\d.]+)", line)
+        if t and cur:
+            out[cur].setdefault("runs", []).append(float(t.group(1)))
+    for b in BUCKETS:
+        runs = out[b].get("runs")
+        if runs is not None and len(runs) != out[b].get("n"):
+            raise RuntimeError(f"parse_reef_log: {b}: {len(runs)} per-run "
+                               f"rows != n={out[b].get('n')}")
+
     missing = [b for b in BUCKETS if "count" not in out[b] or "mean" not in out[b]]
     if missing:
         raise RuntimeError(f"parse_reef_log: incomplete buckets: {missing}")
@@ -119,10 +138,15 @@ def fmt_human(seconds: float) -> str:
 
 # --------------------------- table builder -------------------------------
 
+def bucket_total(r: dict) -> float:
+    """T1021: exact sum of a bucket's runs; n x mean for logs without rows."""
+    return sum(r["runs"]) if r.get("runs") else r["n"] * r["mean"]
+
+
 def reef_total(buckets: dict) -> tuple:
-    """(runs, seconds): the sum of every measured Reef run (n x mean)."""
+    """(runs, seconds): the sum of every measured Reef run."""
     return (sum(buckets[b]["n"] for b in BUCKETS),
-            sum(buckets[b]["n"] * buckets[b]["mean"] for b in BUCKETS))
+            sum(bucket_total(buckets[b]) for b in BUCKETS))
 
 
 def build_table(buckets, bora_cost) -> str:
@@ -137,7 +161,7 @@ def build_table(buckets, bora_cost) -> str:
             rows.append(
                 f"    {BUCKET_TEX[b]} & {r['count']:,} & {r['n']} & "
                 f"${r['mean']:.2f} \\pm {r['std']:.2f}$ & "
-                f"{fmt_sci(r['n'] * r['mean'])} \\\\")
+                f"{fmt_sci(bucket_total(r))} \\\\")
         n, t = reef_total(buckets)
         rows += [r"    \midrule",
                  f"    \\textbf{{Reef, measured runs}} & --- & {n} & --- & "

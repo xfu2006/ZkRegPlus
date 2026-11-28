@@ -58,7 +58,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from common import (extract_tgz, any_server_file, zombie_totals, server_file,
                     _ZOMBIE_LOG, raw_data_root, fig_dir, source_line, MISSING)
-from gen_component_cost import parse_log as parse_cost, _PAIRCYCLE
+from gen_component_cost import parse_log as parse_cost, cyclepair_stmts
 
 # Each dataset: ruleset name (for x-label / caption), the LaTeX corpus title,
 # an ordered map of corpus key -> (bundle, legend label, marker style), and
@@ -116,11 +116,10 @@ def per_step_metrics(text: str) -> tuple[float, float, int]:
     info = parse_cost(text, dedup="last")
     r1cs = sum(info["shares"][c["id"]] * c["total"] for c in info["circuits"])
 
-    pc = _PAIRCYCLE.search(text)
-    pc_stmt = int(pc.group(1)) if pc else None
+    pc_stmts = cyclepair_stmts(text)
     durs = [float(v) * _UNIT_MS[u]
             for stmt, v, u in _PSTEP.findall(text)
-            if pc_stmt is None or int(stmt) != pc_stmt]
+            if int(stmt) not in pc_stmts]
     if not durs:
         raise RuntimeError("no main prove_step durations found")
     return r1cs, statistics.median(durs), info["input_bytes"]
