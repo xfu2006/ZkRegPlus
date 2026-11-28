@@ -106,7 +106,7 @@ def build_table(reef, bora_dna, zomb, bsame) -> str:
         + (r" (\textsc{Dna}) or e-mails (\textsc{Dlp})"
            if any(r.startswith(r"\textsc{Dlp}") for r in rows) else "")
         + r". For Reef and BORA, net is "
-        r"as in Table~\ref{tab:dna-reef-bora}. It excludes commitment, setup "
+        r"as in Table~\ref{tab:dna-reef-bora}. It excludes document commitment, setup "
         r"and BORA's per-run compression. "
         + (r"For Zombie, net is the Spartan prove time summed over each "
            r"e-mail's accepted proofs, without key generation or verification. "

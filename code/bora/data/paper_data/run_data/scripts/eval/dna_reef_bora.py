@@ -194,15 +194,16 @@ def build_table(buckets, bora_cost) -> str:
   \small
   \caption{Reef per-bucket cost vs.\ BORA on chr17~$\times$~NCBI (""" + rules_tex + r"""
   regexes). Both systems are compared on the \emph{net} step-folding cost
-  only, excluding commitment, setup, and IVC proof compression, for
+  only, excluding document commitment, setup, and IVC proof compression, for
   a fair comparison.
   For Reef, net $=$ witness generation $+$
   Nova prove $+$ SAFA solve (\texttt{fa\_solver}); it excludes the fixed
   floor (the commitment load, SNARK setup, consistency proof, and
-  related one-time costs). For BORA, net $=$ the Phase~1 circuit selection
-  and non-deterministic advice generation, and Phase~2 main-folding step
-  cost, excluding the Groth16 IVC proof compression as well as setup and
-  commitment. \emph{Count} is each bucket's population; Reef ran $n$
+  related one-time costs). For BORA, net $=$ the Stage~1 total of
+  Table~\ref{tbl:overall-perf} (circuit selection, commit fixed witness,
+  and folding), excluding the Stage~2 Groth16 IVC proof compression as well
+  as setup and document commitment. \emph{Count} is each bucket's
+  population; Reef ran $n$
   sampled rules per bucket, and \emph{Measured} sums those runs. Each
   per-run mean is over the $n$ runs; $\pm$ is their population s.d.
   BORA proves all """ + rules_tex + r""" rules in one batched run.}
