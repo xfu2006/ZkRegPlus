@@ -770,6 +770,35 @@ def test_get_main_folding_stats(dump_file) -> None:
 # eval/datasets.py, so the comparison agrees with tab:datasets.
 # ----------------------------------------------------------------------------
 
+# WC26: the per-job pre-decider step (final fold, commitment to all
+# witnesses + QA-NIZK proof, cyclepair inputs) runs before the T952
+# barrier, but driver.rs resumes gt1 without a clear, so the log prints it
+# inside "build MAIN decider circuit". It = that line minus the
+# "Phase1 Circ gen_cs" lines logged after the waits.
+_PRE_DUR = re.compile(r"([\d.]+)\s*(ns|us|ms|s)\s*$")
+_PRE_UNIT = {"ns": 1e-6, "us": 1e-3, "ms": 1.0, "s": 1e3}
+
+
+def pre_decider_ms(text: str) -> dict:
+    """WC26: {job id (str): pre-decider ms}. A job without a timed build
+    line, or without the gen_cs lines before it, is absent."""
+    acc, out = {}, {}
+    for line in text.splitlines():
+        m = re.match(r"\[job (\d+)\]", line)
+        d = _PRE_DUR.search(line.rstrip()) if m else None
+        if not d:
+            continue
+        j, ms = m.group(1), float(d.group(1)) * _PRE_UNIT[d.group(2)]
+        if "Phase1 Circ gen_cs: Step 1:" in line:
+            acc[j] = 0.0
+        if "Phase1 Circ gen_cs" in line:
+            if j in acc:
+                acc[j] += ms
+        elif "build MAIN decider circuit" in line and j in acc:
+            out[j] = out.get(j, 0.0) + ms - acc.pop(j)
+    return out
+
+
 def bora_net_cost(dump_file) -> float:
     """BORA net prover cost (seconds): Phase-1 (main-circuit) folding time,
     summed across every '[job N]' in the dump.
@@ -994,19 +1023,23 @@ def bora_cost_breakdown(dump_file) -> dict:
     """BORA Phase-1 main-folding cost broken down across jobs.
 
     Returns {n_jobs, net, wall} in seconds:
-      net  - total compute, summed over all jobs (= bora_net_cost).
+      net  - total compute, summed over all jobs (= bora_net_cost + the
+             WC26 pre-decider step).
       wall - wall-clock time when the jobs run fully in parallel, i.e. the
              slowest single job (max per-job Phase-1 folding).
     For the single-job DNA dump net == wall. For the 8-job full-ClamAV dump
     net is the 8-job sum and wall is the slowest job. Reuses get_cost.
     """
-    per_job, agg = get_cost(_ensure_extracted(dump_file))
-    net = agg["phase1_main_folding"]["total"]
-    jobs = [r["phase1_main_folding"] for r in per_job
+    path = _ensure_extracted(dump_file)
+    per_job, agg = get_cost(path)
+    # WC26: + each job's pre-decider step, as Table 3's Stage 1 counts it.
+    pre = {int(j): v / 1e3 for j, v in
+           pre_decider_ms(Path(path).read_text()).items()}
+    jobs = [r["phase1_main_folding"] + pre.get(r["job"], 0.0) for r in per_job
             if r["phase1_main_folding"] is not None]
-    if net is None or not jobs:
+    if agg["phase1_main_folding"]["total"] is None or not jobs:
         raise RuntimeError(f"bora_cost_breakdown: no phase1_main_folding in {dump_file}")
-    return {"n_jobs": len(jobs), "net": net, "wall": max(jobs)}
+    return {"n_jobs": len(jobs), "net": sum(jobs), "wall": max(jobs)}
 
 
 # Dlp's regex set is the full international SIT set (matches eval/datasets.py).

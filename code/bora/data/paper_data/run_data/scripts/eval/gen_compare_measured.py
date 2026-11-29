@@ -29,7 +29,7 @@ _HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(_HERE.parent))
 sys.path.insert(0, str(_HERE))
 from common import (server_file, reef_file, resolve_server_dump, _phase_total,
-                    fig_dir, source_line, MISSING)
+                    fig_dir, source_line, MISSING, pre_decider_ms)
 from dna_reef_bora import (parse_reef_log, reef_total, bora_main_folding_cost,
                            BUCKETS, fmt_human, _try)
 from gen_zombie_table import same_sample, SAME_TSV, ARMS
@@ -42,7 +42,9 @@ def bora_same(path) -> dict:
     """{arm: (emails, net seconds)}: Phase-1 net of each same_dlp segment
     [U: parser to be re-checked on the first real same_dlp log]."""
     text = Path(resolve_server_dump(path)).read_text(errors="replace")
-    return {int(m.group(2)): (int(m.group(3)), _phase_total(m.group(4), 1))
+    # WC26: + the pre-decider step, as Table 3's Stage 1 counts it.
+    return {int(m.group(2)): (int(m.group(3)), _phase_total(m.group(4), 1)
+                              + sum(pre_decider_ms(m.group(4)).values()) / 1e3)
             for m in _SEG.finditer(text)}
 
 

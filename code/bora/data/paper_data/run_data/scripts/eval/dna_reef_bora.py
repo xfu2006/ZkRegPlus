@@ -24,7 +24,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from common import (get_cost, resolve_server_dump, reef_file, fig_dir,
                     server_file,
-                    source_line, MISSING)
+                    source_line, MISSING, pre_decider_ms)
 
 
 # ----------------------------- configuration -----------------------------
@@ -113,7 +113,8 @@ def bora_main_folding_cost(path: Path) -> float:
     total = agg["phase1_main_folding"]["total"]
     if total is None:
         raise RuntimeError("bora_main_folding_cost: no phase1_main_folding data")
-    return total
+    # WC26: + the pre-decider step, as Table 3's Stage 1 counts it.
+    return total + sum(pre_decider_ms(Path(path).read_text()).values()) / 1e3
 
 
 # ---------------------------- formatting ---------------------------------

@@ -16,6 +16,10 @@ For each dataset (Mal/Dna/Dlp) we read a FoldPot run log and emit one row:
         Commit wit. : commit fixed witness= Phase-1 steps {3,4}
         Fold        : folding             = Phase-1 steps {5,6,7}
     and Total = Sel + Commit + Fold.
+  - WC26: Fold also counts each job's pre-decider step (final fold,
+    commitment to all witnesses + QA-NIZK proof, cyclepair inputs). The
+    jobs run it in parallel before the T952 barrier, but the log prints it
+    inside "build MAIN decider circuit", so it is moved out of Stage 2.
   - Wall   : TRUE wall-clock = the slowest single job (the jobs run in
     parallel), from per-job [job N] attribution of the Phase-1 step
     durations.  NOT Total/Jobs: that balanced-job mean under-reports the
@@ -45,7 +49,7 @@ from pathlib import Path
 # common.py lives in the parent scripts/ directory.
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from common import (resolve_server_dump, raw_data_root, fig_dir, server_file,
-                    source_line, MISSING)
+                    source_line, MISSING, pre_decider_ms)
 from gen_component_cost import parse_log as parse_cost
 
 # Dataset -> server-specific log archive (resolved via SERVER_TO_USE). Each
@@ -273,6 +277,12 @@ def parse_log(text: str) -> dict:
     seg_lines = [s.splitlines() for s in segs]
     stage1_by_job = {(i, j): v for i, sl in enumerate(seg_lines)
                      for j, v in _stage1_by_job(sl).items()}
+    # WC26: pre-decider step -> Fold and the job's Stage 1 (wall).
+    pre = {(i, j): v for i, s in enumerate(segs)
+           for j, v in pre_decider_ms(s).items()}
+    stage1["fold"] += sum(pre.values())
+    for k, v in pre.items():
+        stage1_by_job[k] = stage1_by_job.get(k, 0.0) + v
 
     # Stage 2: the per-job compression tails.  Every job proves (T952) and
     # the deciders run one at a time, so the table reports the per-job mean
@@ -291,6 +301,9 @@ def parse_log(text: str) -> dict:
             key = (i, jm.group(1))
             job_time[key] = job_time.get(key, 0.0) + dur
             job_parts.setdefault(key, set()).add(part)
+    for k, v in pre.items():               # WC26: out of the build part
+        if k in job_time:
+            job_time[k] -= v
     complete = [job_time[k] for k in job_time
                 if set(COMPRESS_PARTS) <= job_parts[k]]
     # JET_T1026: no job with all parts -> 0.0, so the cell prints MISSING
