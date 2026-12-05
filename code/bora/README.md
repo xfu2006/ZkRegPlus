@@ -95,8 +95,8 @@ pick from the menu (`python3 scripts/PAPER_DATA.py`, then `dry_run`).
 | `lkup` | Analyze lkup | 3.5 min / 8.3 GB | `email,dna,binexec` |
 | `scale_clam` | Scale-ClamAV | 7.3 min / 5.2 GB | `binexec` |
 | `scale_dlp` | Scale-DLP | 8.5 min / 13.0 GB | `email` |
-| `effective` | Effectiveness | ~6 min (estimated) | `email,dna,binexec` |
-| `dlp_corpus` | Dlp corpus regen | ~30 min (estimated, build check) | `email` |
+| `effective` | Effectiveness | 4.2 min / 11.6 GB | `email,dna,binexec` |
+| `dlp_corpus` | Dlp corpus regen | 2.0 min / 2.5 GB | `email` |
 
 ### Step 3 — full reproduction
 
