@@ -1386,7 +1386,7 @@ def _git_root():
             return r.stdout.strip()
     except (OSError, subprocess.SubprocessError):
         pass
-    return os.path.dirname(os.path.dirname(ROOT))
+    return ROOT   # AE23: no git = archive copy, ROOT is its root
 
 
 def install_tmp_bind(tmp=None):

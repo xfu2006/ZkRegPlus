@@ -2516,12 +2516,17 @@ def run_leaf_dlp_corpus(mode, ctx):
     for rel in DLP_CORPUS_INPUTS:
         p = os.path.join(REPO, rel)
         man["inputs"][rel] = _file_sha256(p) if os.path.isfile(p) else None
-    try:
+    try:   # AE23: no git (archive copy): the tree as shipped plays HEAD
         man["digest_head"], man["files_head"], man["counts_head"] = \
-            dlp_corpus_head()
+            dlp_corpus_head() if man["commit"] else \
+            dlp_corpus_digest() + (dlp_corpus_counts(),)
     except Exception as e:
         man["digest_head"] = man["files_head"] = None
         ctx.note("dlp_corpus: HEAD's corpus files unreadable: %s" % e)
+        # AE23: no git, lists left by a failed regen: rules copy checked alone
+        rules = os.path.join(REPO, DLP_CORPUS_OUTPUTS[3])
+        if man["commit"] is None and os.path.isfile(rules):
+            man["files_head"] = {DLP_CORPUS_OUTPUTS[3]: _file_sha256(rules)}
     try:
         man["digest_before"] = dlp_corpus_digest()[0]
     except Exception as e:
@@ -2572,6 +2577,8 @@ def dlp_corpus_refusal():
         c = str(man.get("commit"))
         rc, out = _git(["diff", "--name-only", c, "HEAD", "--"]
                        + DLP_CORPUS_CODE)
+        if man.get("commit") is None and leaf_head() is None:
+            rc, out = 0, ""   # AE23: no git then and now: digest check only
         if rc != 0 or out.strip():
             return "discharge code changed since the regen at %s: %s" % (
                 c[:12], " ".join(out.split()[:5]) or "git diff failed")
@@ -5810,7 +5817,7 @@ def limit_core_dumps():
 def _git_root():
     rc, out = _git(["rev-parse", "--show-toplevel"])
     return out.strip() if rc == 0 and out.strip() else \
-        os.path.dirname(os.path.dirname(REPO))
+        REPO   # AE23: no git = archive copy, REPO is its root
 
 
 def _flock_wait(path, say, what):
@@ -17567,6 +17574,33 @@ class DlpCorpusLeafTest(unittest.TestCase):
         clean, paths = leaf_clean()
         self.assertFalse(clean)
         self.assertEqual(paths, [DLP_CORPUS_OUTPUTS[3]])
+
+    def test_no_git_copy(self):   # AE23 (a, b, c); red on HEAD
+        shutil.rmtree(os.path.join(self.repo, ".git"))
+        p = mock.patch.dict(os.environ,   # no .git above the temp dir counts
+                            {"GIT_CEILING_DIRECTORIES": self.tmp.name})
+        p.start()
+        self.addCleanup(p.stop)
+        self.assertEqual((leaf_head(), _git_root()), (None, self.repo))
+        before = dlp_corpus_digest()[0]
+        self.assertEqual(self._leaf()[0].rc, 0)   # (a) vs the shipped lists
+        self.assertEqual(self._man()["digest_head"], before)
+        self.assertIsNone(self._gate())           # (b)
+        self.assertIsNone(corpus_gate(None, "effective", "full",
+                                      ["dlp_corpus", "effective"]))
+        with open(os.path.join(self.repo, DLP_CORPUS_OUTPUTS[0]), "a") as f:
+            f.write("x\n")
+        self.assertIn("differ from the dlp_corpus manifest", self._gate())
+        self._leaf("panic")                       # no restore without git
+        self.assertFalse(self._man()["restored_head"])
+        self.assertEqual(self._leaf()[0].rc, 0)   # rerun self-heals
+
+    def test_commit_none_manifest_with_git_refused(self):   # AE23 (b)
+        self._leaf()
+        man = self._man()
+        man["commit"] = None
+        _write_json_atomic(raw_data_path(DLP_CORPUS_MANIFEST), man)
+        self.assertIn("git diff failed", self._gate())
 
     def test_panic_restores_head(self):
         with open(os.path.join(self.repo, DLP_CORPUS_TMP[1]), "w") as f:

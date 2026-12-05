@@ -32408,6 +32408,15 @@ Goal 2. merge the full_ext_v2 and create CAMERA ready
 	[b] create camera branch.
 	[c] decide page budget.
 
+Sat 12/06/2026
+Goal 1 initial setup of artifact submission
+Goal 2. set up the template
+	[a] set up authors
+	[b] copy over the folder
+	[c] git push
+	[d] create e-print to reference to
+Goal 3. decide paper plan
+
 ####################################
 *Small server: started 08/14 6am -> 08/22 4:23am (8 days)
 *Big server: started 08/15 4am -> 08/24 0am (almost 9 days!)
