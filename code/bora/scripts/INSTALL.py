@@ -37,11 +37,15 @@
 import argparse
 import fcntl
 import hashlib
+import http.client
 import os
 import shutil
+import ssl
 import subprocess
 import sys
 import tarfile
+import time
+import urllib.error
 import urllib.request
 
 # ---- paths (anchored on this file so cwd never matters) -------------
@@ -267,13 +271,15 @@ def linger_on(user):
     return "Linger=yes" in r.stdout
 
 
-def sudo_status():
+def sudo_status(fresh=False):
     """ALL_T1013 K14d: None when root or passwordless sudo works, else the
-    cause in one line.  Never prompts for a password."""
+    cause in one line.  Never prompts for a password.  FIXINST fresh: -k
+    ignores a cached password, so only NOPASSWD passes."""
     if os.geteuid() == 0:
         return None
     try:
-        r = subprocess.run(["sudo", "-n", "true"], stdin=subprocess.DEVNULL,
+        r = subprocess.run(["sudo"] + ["-k"] * fresh + ["-n", "true"],
+                           stdin=subprocess.DEVNULL,
                            capture_output=True, text=True, timeout=30)
     except FileNotFoundError:
         return "sudo is not installed"
@@ -291,6 +297,19 @@ def sudo_fix_line(user):
     f = "/etc/sudoers.d/90-bora-run"
     return ("sudo sh -c \"echo '%s ALL=(ALL) NOPASSWD:ALL' > %s && chmod 440 "
             "%s && visudo -cf %s\"" % (user, f, f, f))
+
+
+def require_sudo():
+    """FIXINST: stop at second 0 when passwordless sudo is missing."""
+    why = sudo_status(fresh=True)
+    if why:
+        sys.exit("STOP: INSTALL.py and PAPER_DATA.py need passwordless sudo "
+                 "(apt, Linger, /tmp bind mounts, vm.max_map_count).\n"
+                 "  `sudo -n true` says: %s\n"
+                 "  One-time fix (asks your password once; isolated VM only, "
+                 "README section 4):\n    %s\n"
+                 "  Then rerun. On a box an admin set up: --skip-sudo-check."
+                 % (why, sudo_fix_line(_linger_user())))
 
 
 def enable_linger():
@@ -756,26 +775,54 @@ def sha256_file(path):
     return h.hexdigest()
 
 
+class DownloadError(RuntimeError):
+    """FIXINST: the server failed every try (5xx, 429, network)."""
+
+
 # Stream a URL to dest, reporting progress on a single line.  Uses
-# urllib so this path needs no curl/wget/gdown.
-def http_download(url, dest):
+# urllib so this path needs no curl/wget/gdown.  FIXINST: retries a
+# server or network failure (Zenodo 504, 12/06) after 30/60/120/240 s.
+def http_download(url, dest, tries=5):
     os.makedirs(os.path.dirname(dest), exist_ok=True)
     tmp = dest + ".part"
-    with urllib.request.urlopen(url, timeout=120) as r, open(tmp, "wb") as f:
-        total = int(r.headers.get("Content-Length") or 0)
-        done = 0
-        while True:
-            chunk = r.read(1 << 20)
-            if not chunk:
-                break
-            f.write(chunk)
-            done += len(chunk)
-            if total:
-                print("\r    %5.1f%%  %d/%d MB"
-                      % (100.0 * done / total, done >> 20, total >> 20),
-                      end="", flush=True)
-        print()
-    os.replace(tmp, dest)
+    try:
+        for k in range(tries):
+            try:
+                with urllib.request.urlopen(url, timeout=120) as r, \
+                        open(tmp, "wb") as f:
+                    total = int(r.headers.get("Content-Length") or 0)
+                    done = 0
+                    while True:
+                        chunk = r.read(1 << 20)
+                        if not chunk:
+                            break
+                        f.write(chunk)
+                        done += len(chunk)
+                        if total:
+                            print("\r    %5.1f%%  %d/%d MB"
+                                  % (100.0 * done / total, done >> 20,
+                                     total >> 20), end="", flush=True)
+                    print()
+                    if total and done != total:   # early close: retry it
+                        raise http.client.IncompleteRead(b"", total - done)
+                os.replace(tmp, dest)
+                return
+            except urllib.error.HTTPError as e:   # before URLError (subclass)
+                if e.code < 500 and e.code != 429:
+                    raise
+                err = e
+            except (urllib.error.URLError, TimeoutError, ConnectionError,
+                    ssl.SSLError, http.client.HTTPException) as e:
+                err = e
+            if k == tries - 1:
+                raise DownloadError("%s: %s" % (url, err))
+            print("\n  download failed (try %d/%d): %s; retry in %d s"
+                  % (k + 1, tries, err, 30 << k), flush=True)
+            time.sleep(30 << k)
+    except BaseException:                 # no .part left in data/
+        if os.path.exists(tmp):
+            os.remove(tmp)
+        raise
 
 
 # =====================================================================
@@ -2034,6 +2081,10 @@ def main():
                     help="do not run `sudo -n loginctl enable-linger $USER` "
                          "(ALL_T1009). Without Linger PAPER_DATA.py warns, "
                          "and a desktop launch ends at logout")
+    ap.add_argument("--skip-sudo-check", action="store_true",
+                    help="do not stop when passwordless sudo is missing "
+                         "(an admin already set up apt deps, Linger, "
+                         "vm.max_map_count)")
     args = ap.parse_args()
 
     global _VERIFY_ALL, _SKIP_REEF_BUILD, _FORCE_ZOMBIE, _BUILD_ZOMBIE
@@ -2045,8 +2096,10 @@ def main():
     _SKIP_REEF_BUILD = args.skip_reef_build
     _BUILD_ZOMBIE = args.build_zombie
     _FORCE_ZOMBIE = args.force_zombie or args.build_zombie
+    if not (args.verify or args.skip_sudo_check):
+        require_sudo()                        # FIXINST: before any sudo use
     if not args.verify:
-        install_tmp_bind()                    # ALL_T1013 K15: small /tmp
+        install_tmp_bind()                   # ALL_T1013 K15: small /tmp
 
     # Before anything else: needs no toolchain, no network and no dataset
     # selection, and data/debug + data/paper_data + data/src_sig/clamav
@@ -2093,6 +2146,11 @@ def main():
             except BaseException:
                 restore_paper_figs(figs_snap)
                 raise
+    except DownloadError as e:                    # FIXINST: no traceback
+        sys.exit("FAILED %s: %s\n  The server may be down. Its data was "
+                 "removed. Later, rerun the same INSTALL.py command with "
+                 "each of: %s" % (key, e, ", ".join(
+                     "--data " + k for k in selected[selected.index(key):])))
     finally:
         cleanup_temp()
 

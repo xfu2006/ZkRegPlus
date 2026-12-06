@@ -452,5 +452,181 @@ class TmpBindTest(unittest.TestCase):
         self.assertIn("if not args.verify:\n        install_tmp_bind()", main)
 
 
+
+class SudoGateTest(unittest.TestCase):
+    """FIXINST A: stop at second 0 without passwordless sudo."""
+
+    def test_ok_is_silent(self):
+        with mock.patch.object(IN, "sudo_status", return_value=None) as st:
+            self.assertIsNone(IN.require_sudo())
+        st.assert_called_once_with(fresh=True)
+
+    def test_missing_exits_with_cause_and_fix(self):
+        with mock.patch.object(IN, "sudo_status",
+                               return_value="sudo: a password is required"), \
+             mock.patch.object(IN, "_linger_user", return_value="u"):
+            with self.assertRaises(SystemExit) as cm:
+                IN.require_sudo()
+        msg = str(cm.exception.code)
+        self.assertIn("sudo: a password is required", msg)
+        self.assertIn("u ALL=(ALL) NOPASSWD:ALL", msg)
+        self.assertIn("visudo -cf /etc/sudoers.d/90-bora-run", msg)
+        self.assertIn("--skip-sudo-check", msg)
+
+    def test_fresh_ignores_cached_password(self):
+        seen = []
+        def run(cmd, **k):
+            seen.append(cmd)
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+        with mock.patch.object(IN.os, "geteuid", return_value=1000), \
+             mock.patch.object(IN.subprocess, "run", side_effect=run):
+            self.assertIsNone(IN.sudo_status(fresh=True))
+            self.assertIsNone(IN.sudo_status())
+        self.assertEqual(seen, [["sudo", "-k", "-n", "true"],
+                                ["sudo", "-n", "true"]])
+
+    def test_root_runs_nothing(self):
+        with mock.patch.object(IN.os, "geteuid", return_value=0), \
+             mock.patch.object(IN.subprocess, "run") as run:
+            self.assertIsNone(IN.sudo_status(fresh=True))
+        run.assert_not_called()
+
+    def _main(self, argv):
+        order = []
+        stop = RuntimeError("stop after bind")
+        with mock.patch.object(sys, "argv", ["INSTALL.py"] + argv), \
+             mock.patch.object(IN, "require_sudo",
+                               side_effect=lambda: order.append("gate")), \
+             mock.patch.object(IN, "install_tmp_bind",
+                               side_effect=lambda: order.append("bind")), \
+             mock.patch.object(IN, "restore_bigfiles", side_effect=stop), \
+             mock.patch.object(IN, "verify_installed", return_value=0):
+            with self.assertRaises(RuntimeError):
+                IN.main()
+        return order
+
+    def test_gate_first_and_flags(self):
+        self.assertEqual(self._main(["--data", "dna"]), ["gate", "bind"])
+        self.assertEqual(self._main(["--skip-sudo-check", "--data", "dna"]),
+                         ["bind"])
+        self.assertEqual(self._main(["--verify"]), [])
+        src = open(IN.__file__).read()
+        main = src[src.index("def main():"):]
+        self.assertLess(main.index("require_sudo()"),
+                        main.index("install_tmp_bind()"))
+        self.assertIn("if not (args.verify or args.skip_sudo_check):\n"
+                      "        require_sudo()", main)
+
+
+class _Resp:
+    def __init__(self, body, length=None):
+        self.body, self.headers = body, {"Content-Length": str(
+            len(body) if length is None else length)}
+    def __enter__(self):
+        return self
+    def __exit__(self, *a):
+        return False
+    def read(self, n):
+        out, self.body = self.body[:n], self.body[n:]
+        return out
+
+
+def _http(code):
+    return IN.urllib.error.HTTPError("u", code, "x", {}, None)
+
+
+class DownloadRetryTest(unittest.TestCase):
+    """FIXINST B: retry 5xx/429/network, then a clean DownloadError."""
+
+    def setUp(self):
+        import tempfile
+        self.d = tempfile.mkdtemp()
+        self.addCleanup(__import__("shutil").rmtree, self.d)
+        self.dest = os.path.join(self.d, "x.7z")
+        self.sleeps = []
+        p = mock.patch.object(IN.time, "sleep", side_effect=self.sleeps.append)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def _get(self, effects):
+        with mock.patch.object(IN.urllib.request, "urlopen",
+                               side_effect=effects) as u:
+            IN.http_download("u", self.dest)
+        return u
+
+    def test_retry_then_success(self):
+        u = self._get([_http(504), _http(504), _Resp(b"abc")])
+        self.assertEqual(open(self.dest, "rb").read(), b"abc")
+        self.assertEqual(self.sleeps, [30, 60])
+        self.assertEqual(u.call_count, 3)
+
+    def test_404_not_retried(self):
+        with self.assertRaises(IN.urllib.error.HTTPError):
+            self._get([_http(404)])
+        self.assertEqual(self.sleeps, [])
+
+    def test_429_and_network_retried(self):
+        self._get([_http(429), IN.urllib.error.URLError("timed out"),
+                   TimeoutError("t"), _Resp(b"ok")])
+        self.assertEqual(self.sleeps, [30, 60, 120])
+
+    def test_truncated_every_time_fails_clean(self):
+        with self.assertRaises(IN.DownloadError) as cm:
+            self._get([_Resp(b"abc", length=10) for _ in range(5)])
+        self.assertIn("u: ", str(cm.exception))
+        self.assertEqual(self.sleeps, [30, 60, 120, 240])
+        self.assertFalse(os.path.exists(self.dest + ".part"))
+        self.assertFalse(os.path.exists(self.dest))
+
+    def test_404_leaves_no_part(self):
+        r = _Resp(b"abc")
+        r.read = mock.Mock(side_effect=_http(404))
+        with self.assertRaises(IN.urllib.error.HTTPError):
+            self._get([r])
+        self.assertEqual(os.listdir(self.d), [])
+
+    def test_disk_error_not_retried(self):
+        r = _Resp(b"abc")
+        r.read = mock.Mock(side_effect=OSError(28, "No space left"))
+        with self.assertRaises(OSError):
+            self._get([r])
+        self.assertEqual(self.sleeps, [])
+
+    def _main(self, fail):
+        done = []
+        def inst(k):
+            def f():
+                if k == "b":
+                    raise fail
+                done.append(k)
+            return f
+        ds = [(k, k, 0, lambda: None, inst(k)) for k in "abc"]
+        with mock.patch.object(IN, "DATASETS", ds), \
+             mock.patch.object(sys, "argv", ["INSTALL.py", "--data", "all",
+                                             "--skip-sudo-check"]), \
+             mock.patch.object(IN, "install_tmp_bind"), \
+             mock.patch.object(IN, "restore_bigfiles"), \
+             mock.patch.object(IN, "ensure_toolchain"), \
+             mock.patch.object(IN.os, "makedirs"), \
+             mock.patch.object(IN, "cleanup_temp") as ct:
+            try:
+                IN.main()
+            finally:
+                ct.assert_called_once_with()
+        return done
+
+    def test_main_download_error_names_reruns(self):
+        with self.assertRaises(SystemExit) as cm:
+            self._main(IN.DownloadError("u: HTTP Error 504"))
+        msg = str(cm.exception.code)
+        self.assertIn("FAILED b: u: HTTP Error 504", msg)
+        self.assertNotIn("--data a", msg)
+        self.assertIn("each of: --data b, --data c", msg)
+
+    def test_main_ctrl_c_still_aborts(self):
+        with self.assertRaises(KeyboardInterrupt):
+            self._main(KeyboardInterrupt())
+
+
 if __name__ == "__main__":
     unittest.main()
