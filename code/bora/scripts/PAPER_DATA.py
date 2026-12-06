@@ -5251,11 +5251,10 @@ DRY_COST = [
     ("scale_clam", "Scale-ClamAV",  7.3,  5.2,  ""),
     ("scale_dlp",  "Scale-DLP",     8.5,  13.0, ""),
     # APPENDED, never inserted (leaves 1-8 keep their menu numbers).
-    # effective is ESTIMATED, not measured: gb None until its first
-    # instrumented dry run replaces this row.
-    ("effective",  "Effectiveness", 6.0,  None, ""),
-    # ALL_T1022: dry = inputs + test-target build + --list, no regen; est
-    ("dlp_corpus", "Dlp corpus regen", 30.0, None, " build check"),
+    # effective and dlp_corpus: jet1tb dry run 2026-11-21 (251 s, 122 s).
+    ("effective",  "Effectiveness", 4.2,  11.6, ""),
+    # ALL_T1022: dry = inputs + test-target build + --list, no regen
+    ("dlp_corpus", "Dlp corpus regen", 2.0, 2.5, " build check"),
 ]
 
 # small_full_snark is MEASURED, not dry -- a real 4-job fold plus a full
@@ -5347,16 +5346,16 @@ def dry_total():
 # 900.  Read them as provisioning floors.  Neither sets the rollup
 # peak -- zombie's metered 952 GB does.
 FULL_COST = [
-    ("dlp",        81.0,  700,  " x2 parts"),  # DLP_T1001 est
+    ("dlp",        58.6,  700,  " x2 parts"),  # jet1tb 2026-11 measured
     ("dna",         5.8,  529,  ""),
-    ("clam",       20.3,  900,  " x2 parts"),
-    ("zombie",     58.0,  952,  ""),  # DLP_T1001 est, upper
+    ("clam",       23.6,  900,  " x2 parts"),  # jet1tb 2026-11 measured
+    ("zombie",     44.4,  952,  ""),  # jet1tb 2026-11 measured
     ("reef",        5.0,   29,  ""),
     ("lkup",        1.8,   73,  ""),
     ("scale_clam",  7.1,  148,  ""),
     ("scale_dlp",   3.7,  165,  ""),
     ("effective",   1.9,   73,  ""),
-    ("dlp_corpus",  2.5,  132,  ""),  # ALL_T1022 est: r7525 11/14 2.3 h, 131.2 GB
+    ("dlp_corpus",  2.5,  132,  ""),  # jet1tb 2026-11 2.5 h; RSS r7525 11/14
 ]
 
 
@@ -12506,8 +12505,8 @@ class DryCostRollupTest(unittest.TestCase):
             _show_submenu("full_run")
         out = buf.getvalue()
         self.assertIn("Dna [full ~5.8h, ~529GB]", out)
-        self.assertIn("DLP [full ~3.4d x2 parts, ~700GB]", out)
-        self.assertIn("Clamav [full ~20.3h x2 parts, ~900GB]", out)
+        self.assertIn("DLP [full ~2.4d x2 parts, ~700GB]", out)
+        self.assertIn("Clamav [full ~23.6h x2 parts, ~900GB]", out)
         self.assertIn("Analyze lkup [full ~1.8h, ~73GB]", out)
         self.assertIn("Effectiveness [full ~1.9h, ~73GB]", out)
         self.assertNotIn("dry", out)
