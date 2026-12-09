@@ -1150,8 +1150,8 @@ def build_reef():
             "cargo not found; run `python3 scripts/INSTALL.py --toolchain` "
             "first, or `source ~/.cargo/env` in this shell")
     print("  build reef (pulls crates.io deps; takes several minutes)")
-    run_cmd_in([cargo, "build", "--release", "--features", "metrics"],
-               REEF_DIR)
+    run_cmd_in([cargo, "build", "--release", "--features", "metrics",
+                "--target-dir", "target"], REEF_DIR)   # Task005: = REEF_BIN
 
 
 # Confirm the build produced a runnable binary at the exact path
@@ -1666,7 +1666,8 @@ def install_dataset_dna():
     if _SKIP_REEF_BUILD:
         print("  SKIP reef build (--skip-reef-build). Build it before the")
         print("       Reef baseline:  cd %s && \\" % REEF_DIR)
-        print("       cargo build --release --features metrics")
+        print("       cargo build --release --features metrics "
+              "--target-dir target")
     else:
         build_reef()
         verify_reef_binary()

@@ -452,7 +452,8 @@ def verify_build():
 
         shutil.copytree(circ_src, circ_build, symlinks=True, ignore=_root_ignore)
         rc, _o, err = run_in(
-            ["cargo", "build", "--release", "--example", "circ", "--locked"],
+            ["cargo", "build", "--release", "--example", "circ", "--locked",
+             "--target-dir", "target"],      # Task005: = circ_bin below
             circ_build, BUILD_TIMEOUT,
             extra_env={"CARGO_FEATURE_USE_SYSTEM_LIBS": "1"})
         circ_bin = os.path.join(circ_build, "target", "release", "examples", "circ")

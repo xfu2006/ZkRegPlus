@@ -281,7 +281,8 @@ def verify_tool_existence(path=REEF_BIN):
     if not os.path.isfile(path):
         raise RuntimeError(
             "Reef binary not found: %s (build it: cd ../reef && "
-            "cargo build --release --features metrics)" % path)
+            "cargo build --release --features metrics --target-dir target)"
+            % path)
     if not os.access(path, os.X_OK):
         raise RuntimeError("Reef binary is not executable: %s" % path)
     return True

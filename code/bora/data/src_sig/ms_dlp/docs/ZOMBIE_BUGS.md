@@ -29,8 +29,20 @@ relative to `code/bora/data/`. Evidence paths `docs/zombie_bugs/...` are
 relative to `src_sig/ms_dlp/`. E-mail ids such as `1000_13` refer to
 `docs/zombie_bugs/emails/fixture/emails/padded/<id>.eml` (original bytes in
 `.../emails/orig/`, sources in `.../fixture/ids.tsv`), and `nz_near` refers
-to `docs/zombie_bugs/emails/violation_tests/nz_near.eml`. The generated
-circuits (original, fix 1, fix 1 and fix 2; directories `zok/`,
+to `docs/zombie_bugs/emails/violation_tests/nz_near.eml`. The fixture
+e-mails are rebuilt from the installed Enron corpus by
+`src_sig/ms_dlp/scripts/same_fixture.py`. Each violation test is the first
+441 bytes (the header) of one corpus e-mail followed by a synthetic body,
+and only the body (`<id>.body`) is shipped. Rebuild and check them from
+`code/bora/`:
+
+    V=data/src_sig/ms_dlp/docs/zombie_bugs/emails/violation_tests
+    for b in $V/*.body; do head -c 441 \
+        data/samples/email/src/maildir/sager-e/all_documents/17. |
+        cat - "$b" > "${b%.body}.eml"; done
+    (cd $V && sha256sum -c SHA256SUMS)
+
+The generated circuits (original, fix 1, fix 1 and fix 2; directories `zok/`,
 `zok_fix1/`, `zok_fix12/`, 194 files each) are Zombie code-generator output
 and are not archived. Step 2 of the reproduction regenerates them. Prover
 logs are in `docs/zombie_bugs/runs/`. In those logs the home-directory

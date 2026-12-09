@@ -7217,7 +7217,7 @@ def run_v101():
             except OSError:
                 pass
         if st.key == "build" and r.status == "OK":
-            have_v2 = _v101_has_v2(dlog)
+            have_v2 = _v101_has_v2(env, dlog)
             if not have_v2:
                 dlog("capability probe: full_clam_v2 ABSENT -> every "
                      "v2 step will be skipped; the v1 baseline still "
@@ -7374,14 +7374,15 @@ def _v101_spawn(ctx, cmd, env, run_log, cap_s):
     return p.returncode
 
 
-def _v101_has_v2(dlog):
+def _v101_has_v2(env, dlog):
     """One second, right after the build: does this binary know the
-    switch?  Cheaper than discovering it 40 minutes into step 5."""
-    exe = os.path.join(REPO, "target", "release", "examples",
-                        "bora_cli")
+    switch?  Cheaper than discovering it 40 minutes into step 5.
+    Task005: through `cargo run` with the build's env, so it asks the
+    binary the steps run, wherever the target dir is."""
     try:
-        out = subprocess.run([exe, "--help"], capture_output=True,
-                              text=True, timeout=60).stdout
+        out = subprocess.run(example_cmd("bora_cli", ["--help"]), cwd=REPO,
+                             env=env, capture_output=True, text=True,
+                             timeout=60).stdout
     except Exception as e:
         dlog("capability probe failed: %s" % e)
         return False
@@ -13861,6 +13862,23 @@ class V101BundleTest(unittest.TestCase):
                                  said.append)
         self.assertEqual(out, "")
         self.assertTrue(any("bundle FAILED" in s for s in said))
+
+
+class V101ProbeTest(unittest.TestCase):
+    """Task005: the capability probe asks `cargo run` with the build env."""
+
+    def test_probe_through_cargo(self):
+        for out, want in (("full_clam_v1 full_clam_v2", True),
+                          ("full_clam_v2", False)):
+            with mock.patch.object(_MOD.subprocess, "run",
+                                   return_value=mock.Mock(stdout=out)) as r:
+                self.assertIs(_v101_has_v2({"E": "1"}, lambda m: None), want)
+            r.assert_called_once_with(
+                example_cmd("bora_cli", ["--help"]), cwd=REPO,
+                env={"E": "1"}, capture_output=True, text=True, timeout=60)
+        with mock.patch.object(_MOD.subprocess, "run",
+                               side_effect=OSError("no cargo")):
+            self.assertFalse(_v101_has_v2({}, lambda m: None))
 
 
 class V101RecalibrateTest(unittest.TestCase):

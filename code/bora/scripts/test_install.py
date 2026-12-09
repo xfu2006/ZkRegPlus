@@ -194,6 +194,21 @@ class EmailFixtureTest(unittest.TestCase):
                       self._run(1))
 
 
+class ReefBuildTest(unittest.TestCase):
+    """Task005: the reef build pins --target-dir to REEF_BIN's dir."""
+
+    def test_target_dir_pinned(self):
+        with mock.patch.object(IN, "cargo_exe", return_value="cargo"), \
+             mock.patch.object(IN.shutil, "which", return_value="/c"), \
+             mock.patch.object(IN, "run_cmd_in") as run, \
+             mock.patch("builtins.print"):
+            IN.build_reef()
+        argv, cwd = run.call_args[0]
+        self.assertEqual(argv[-2:], ["--target-dir", "target"])
+        self.assertEqual(os.path.join(cwd, argv[-1], "release", "reef"),
+                         IN.REEF_BIN)
+
+
 class TmpBindTest(unittest.TestCase):
     """ALL_T1013 K15: small /tmp, bind /tmp/bora_install and
     /tmp/bora_zombie_circ from the clone's disk; warn-only."""

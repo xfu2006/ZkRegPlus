@@ -4322,5 +4322,42 @@ class SameFixtureTest(unittest.TestCase):
             1, "same-sample fixture not built: 'sha256_orig'"))
 
 
+class EnsureBuiltTest(unittest.TestCase):
+    """Task005: a fresh build is reused, a source change drops the old
+    binary before cargo runs, and cargo builds into CIRC_BUILD/target."""
+
+    def test_rebuild_rules_and_pinned_target_dir(self):
+        d = tempfile.mkdtemp(prefix="eb_t_")
+        self.addCleanup(shutil.rmtree, d)
+        rs, b = os.path.join(d, "zkmb.rs"), os.path.join(d, "bin")
+        for p, s in ((rs + ".orig", "o"), (rs, "R1"), (b, "")):
+            open(p, "w").write(s)
+        seen = []
+
+        def cargo(argv, cwd, env):
+            seen.append((argv[-2:], cwd, os.path.isfile(b), open(rs).read()))
+            if rc[0] == 0:
+                open(b, "w").close()
+            return subprocess.CompletedProcess(argv, rc[0])
+        rc = [101]
+        want = {"v": "R1"}
+        with mock.patch.multiple(
+                rz, ensure_testregex=lambda: None,
+                _copy_circ_out_of_workspace=lambda: None,
+                _render_zkmb=lambda orig, sizes: want["v"], CIRC_BUILD=d,
+                BUILD_RS=rs, BUILD_RS_ORIG=rs + ".orig", CIRC_BIN=b,
+                KEYS_DIR=os.path.join(d, "k")), \
+                mock.patch.object(rz.subprocess, "run", cargo), \
+                mock.patch("builtins.print"):
+            ensure = _RZ_PRISTINE["ensure_zombie_built"]
+            self.assertEqual(ensure([1000]), b)       # fresh: no cargo
+            want["v"] = "R2"                          # sizes changed
+            self.assertRaises(SystemExit, ensure, [1000])   # killed build
+            rc[0] = 0
+            self.assertEqual(ensure([1000]), b)       # bin missing -> cargo
+        self.assertEqual(seen, [(["--target-dir", "target"], d, False, "R2"),
+                                (["--target-dir", "target"], d, False, "R2")])
+
+
 if __name__ == "__main__":
     unittest.main()

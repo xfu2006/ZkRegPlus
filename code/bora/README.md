@@ -225,7 +225,8 @@ hour 0 refuses and prints the commands to run by hand.
 - **Enron corpus — obtained, not redistributed.** We host no copy and
   ship no message content, only file paths. The 96 same-sample e-mails
   are rebuilt from the installed corpus by path and SHA-256 (`ids.tsv`,
-  `same_fixture.py`).
+  `same_fixture.py`). The 5 Zombie violation tests ship only their
+  synthetic bodies (rebuild in `data/src_sig/ms_dlp/docs/ZOMBIE_BUGS.md`).
   `INSTALL.py` downloads a public release — deemed public domain for
   research use — and checks a recorded SHA-256 digest. Used only as a
   bulk text workload: BORA proves non-match, and the paper reports

@@ -566,14 +566,19 @@ def ensure_zombie_built(sizes):
     desired = _render_zkmb(orig, sizes)
     changed = _read(BUILD_RS) != desired
     if changed:
+        if os.path.isfile(CIRC_BIN):    # Task005: a killed build must not
+            os.remove(CIRC_BIN)         # leave new source with an old binary
         _atomic_write(BUILD_RS, desired)
 
     if changed or not os.path.isfile(CIRC_BIN):
         print("[zombie] building circ_executable (first build is slow)...")
         env = dict(os.environ)
         env.update(SYSTEM_LIBS_ENV)
+        # Task005: --target-dir keeps the binary at CIRC_BIN even when
+        # CARGO_TARGET_DIR or build.target-dir points elsewhere.
         r = subprocess.run(["cargo", "build", "--release", "--bin",
-                            "circ_executable", "--locked"], cwd=CIRC_BUILD, env=env)
+                            "circ_executable", "--locked", "--target-dir",
+                            "target"], cwd=CIRC_BUILD, env=env)
         if r.returncode != 0 or not os.path.isfile(CIRC_BIN):
             raise SystemExit("cargo build failed; see output above.")
     os.makedirs(KEYS_DIR, exist_ok=True)
