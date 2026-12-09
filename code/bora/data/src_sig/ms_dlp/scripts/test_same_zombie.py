@@ -1,6 +1,7 @@
 # DLP_T1001: unit and stub-prover smoke tests for same_zombie.py
 import os
 import sys
+import hashlib
 import json
 import shutil
 import signal
@@ -16,6 +17,13 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import same_zombie as sz  # noqa: E402
 import run_zombie as rz  # noqa: E402
+import same_fixture as sf  # noqa: E402
+
+# Task003: the fixture e-mails are rebuilt from the corpus, not shipped.
+# Skip only when they are absent; a built but wrong fixture fails.
+FX_SKIP = unittest.skipUnless(os.path.isdir(os.path.join(sz.FX, "emails")),
+                              "fixture not built: run same_fixture.py "
+                              "(after INSTALL.py --data email)")
 
 # DLP_T1001: real dirs this suite must leave unchanged (import-time paths,
 # bound before any redirect); data/cache/logs is skipped, a live run writes it
@@ -519,6 +527,7 @@ class RenderTest(unittest.TestCase):
         self.assertLess(a.index(rz.SENT_END), a.index(sz.ZREAL_BEGIN))
 
 
+@FX_SKIP
 class StubSetup(Base):
     """A stub circ binary that prints the zreal lines."""
 
@@ -783,6 +792,7 @@ class Fix1Test(StubSetup):
 class CheckStartTest(Base):
     """Fix 5/6: clone, oomd and probes refuse at plan start."""
 
+    @FX_SKIP
     def test_refusals(self):
         a = sz.parse_args(["--sizes", "1000", "--server", "t1"])
         with mock.patch.object(sz, "clone_check", return_value="clone bad"):
@@ -879,6 +889,7 @@ class ScalecalLadderTest(Base):
         self.assertEqual(sz.scalecal_widths(fake_topo(cores=124), 16),
                          [1, 2, 3, 4, 6, 9, 13, 16])
 
+    @FX_SKIP
     def test_scalecal_tries_8_and_16(self):
         sz.S["topo"] = fake_topo(cores=16)
         sz.S["cap"] = 16
@@ -1414,6 +1425,7 @@ class Round6Test(StubSetup):
 class GateStopResumeTest(Base):
     """Round 6 follow-up: a gate STOP refuses only its size on resume."""
 
+    @FX_SKIP
     def test_resume_after_gate_stop(self):
         stop = dict(kind="stop", size=4000, reason="gate cannot pass at 4000",
                     cap=16, width=4, launch_sig="sig1", cause="gate")
@@ -1709,6 +1721,7 @@ class T1009SmallTest(Base):
             self.assertEqual(open(path).read().count("SAME log start"),
                              want, argv)
 
+    @FX_SKIP
     def test_check_start_oomd_read_only(self):
         a = sz.parse_args(["--dry", "4", "--sizes", "1000", "--n", "2",
                            "--server", "t1", "--launcher", "prlimit"])
@@ -2243,7 +2256,8 @@ class T1009HourZeroTest(Base):
 _RZ_HOOKED = ("shutil", "_time_one", "_load_partial", "_append_partial",
               "_render_zkmb", "run_pipeline", "_as_cap", "_build_one",
               "ThreadPoolExecutor", "_estimate", "_median_at",
-              "_cpu_max_jobs", "MIN_CPUS_PER_CIRC", "_run_keygen")
+              "_cpu_max_jobs", "MIN_CPUS_PER_CIRC", "_run_keygen",
+              "_parse_time")      # Task003: was missing (ALL_T1018 hook)
 
 
 class HookBase(Base):
@@ -3360,6 +3374,7 @@ class T1013LadderTest(Base):
         sz.S["cap"] = 0
         self.assertIsNone(sz.widen_next([1.3], 0.004, 4))
 
+    @FX_SKIP
     def test_scalecal_verify_false_copy_is_a_failed_width(self):
         sz.S["topo"] = fake_topo(cores=4)
         sz.S["cap"] = 4
@@ -4205,6 +4220,106 @@ class T1023Test(Base):
         import re                             # PAPER_DATA.SAME_ZOMBIE_SIG_RE
         m = re.search(r"SAME topology .*launch_sig=(\S+)", line)
         self.assertEqual(m.group(1), "ab" * 32)
+
+
+class SameFixtureTest(unittest.TestCase):
+    """Task003: same_fixture rebuilds orig + padded from a temp corpus."""
+
+    def setUp(self):
+        self.repo = tempfile.mkdtemp(prefix="sf_t_")     # no .git
+        self.addCleanup(shutil.rmtree, self.repo)
+        self.fx = os.path.join(self.repo, os.path.relpath(sf.FX, sf.REPO))
+        os.makedirs(self.fx)
+        os.makedirs(os.path.join(self.repo, "m"))
+        self.src = {"1000_01": b"a\r\n\r\nb" * 100, "2000_01": b"c" * 1999}
+        self.write_corpus()
+
+    def write_corpus(self):
+        rows = ["id\tsource_path\torig_bytes\tarm\tsha256_orig\tsha256_padded"]
+        for i, b in self.src.items():
+            with open(os.path.join(self.repo, "m", i), "wb") as f:
+                f.write(b)
+            pad = b + b"\n" * (int(i[:4]) - len(b))
+            rows.append("\t".join([i, "m/" + i, str(len(b)), i[:4]] + [
+                hashlib.sha256(x).hexdigest() for x in (b, pad)]))
+        with open(os.path.join(self.fx, "ids.tsv"), "w") as f:
+            f.write("\n".join(rows) + "\n")
+
+    def state(self):
+        """emails/... -> (bytes, mtime_ns) for every file, *.tmp included."""
+        out = {}
+        for d, _, ns in os.walk(os.path.join(self.fx, "emails")):
+            for n in ns:
+                p = os.path.join(d, n)
+                with open(p, "rb") as f:
+                    out[os.path.relpath(p, self.fx)] = (
+                        f.read(), os.stat(p).st_mtime_ns)
+        return out
+
+    def test_build_idempotent_and_stale_replaced(self):
+        sf.build(self.fx, self.repo)
+        for k in self.state():      # old mtimes, so a rewrite would show
+            os.utime(os.path.join(self.fx, k), ns=(10 ** 9, 10 ** 9))
+        st = self.state()
+        self.assertEqual({k: v[0] for k, v in st.items()}, {
+            "emails/orig/1000_01.eml": self.src["1000_01"],
+            "emails/padded/1000_01.eml": self.src["1000_01"] + b"\n" * 400,
+            "emails/orig/2000_01.eml": self.src["2000_01"],
+            "emails/padded/2000_01.eml": self.src["2000_01"] + b"\n"})
+        sf.build(self.fx, self.repo)
+        self.assertEqual(self.state(), st)
+        stale = os.path.join(self.fx, "emails", "padded", "2000_01.eml")
+        with open(stale, "wb") as f:
+            f.write(self.src["2000_01"] + b" ")
+        sf.build(self.fx, self.repo)
+        got = self.state()
+        self.assertEqual(got.pop("emails/padded/2000_01.eml")[0],
+                         self.src["2000_01"] + b"\n")
+        st.pop("emails/padded/2000_01.eml")
+        self.assertEqual(got, st)   # only the stale file was rewritten
+
+    def test_bad_source_writes_nothing_for_its_row(self):
+        src = os.path.join(self.repo, "m", "2000_01")
+        for case in ("missing", "tampered"):
+            with self.subTest(case=case):
+                shutil.rmtree(os.path.join(self.fx, "emails"), True)
+                if case == "missing":
+                    os.remove(src)
+                else:
+                    with open(src, "wb") as f:
+                        f.write(b"C" + self.src["2000_01"][1:])
+                with self.assertRaises(RuntimeError) as cm:
+                    sf.build(self.fx, self.repo)
+                self.assertIn("2000_01", str(cm.exception))
+                self.assertIn("INSTALL.py --data email", str(cm.exception))
+                self.assertEqual(sorted(self.state()), [
+                    "emails/orig/1000_01.eml", "emails/padded/1000_01.eml"])
+                self.write_corpus()
+
+    def test_failed_write_leaves_no_tmp(self):
+        with mock.patch.object(sf.os, "replace", side_effect=OSError("full")):
+            self.assertRaises(OSError, sf.build, self.fx, self.repo)
+        self.assertEqual(self.state(), {})
+
+    def test_cli_in_a_copy(self):
+        d = os.path.join(self.repo, "data", "src_sig", "ms_dlp", "scripts")
+        os.makedirs(d)
+        cli = [sys.executable, "-I", shutil.copy(sf.__file__, d)]
+        p = subprocess.run(cli, capture_output=True, text=True)
+        self.assertEqual((p.returncode, p.stdout.split(":")[0]),
+                         (0, "same-sample fixture ok"))
+        self.assertEqual(len(self.state()), 4)
+        shutil.rmtree(os.path.join(self.fx, "emails"))
+        os.remove(os.path.join(self.repo, "m", "1000_01"))
+        p = subprocess.run(cli, capture_output=True, text=True)
+        self.assertEqual(p.returncode, 1)
+        self.assertIn("not built: e-mail 1000_01", p.stderr)
+        self.assertIn("INSTALL.py --data email", p.stderr)
+        with open(os.path.join(self.fx, "ids.tsv"), "w") as f:
+            f.write("id\tarm\n1000_01\t1000\n")       # malformed
+        p = subprocess.run(cli, capture_output=True, text=True)
+        self.assertEqual((p.returncode, p.stderr.strip()), (
+            1, "same-sample fixture not built: 'sha256_orig'"))
 
 
 if __name__ == "__main__":

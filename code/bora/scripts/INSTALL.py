@@ -753,6 +753,7 @@ ZOMBIE_CIRC     = os.path.join(ZOMBIE_DIR, "circ")
 ZOMBIE_UPSTREAM = os.path.join(ZOMBIE_DIR, "UPSTREAM.txt")
 ZOMBIE_DOWNLOAD = os.path.join(MS_DLP_DIR, "scripts", "download_zombie.py")
 ZOMBIE_SAME     = os.path.join(MS_DLP_DIR, "scripts", "same_zombie.py")
+SAME_FIXTURE    = os.path.join(MS_DLP_DIR, "scripts", "same_fixture.py")
 
 # Set by main() from --verify / --skip-reef-build / --force-zombie /
 # --build-zombie / --skip-run-tools; the DATASETS registry
@@ -1622,6 +1623,10 @@ def install_dataset_email():
             "manifest must equal %s)."
             % (ENRON_URL, EMAIL_MAILDIR, EMAIL_TREE_DIGEST))
     install_email_from_cmu()
+    rc = subprocess.run([sys.executable, "-I", SAME_FIXTURE]).returncode
+    if rc != 0:                           # Task003: same-sample e-mails
+        print("  WARN: same-sample fixture not built (rc %s). PAPER_DATA "
+              "rebuilds it at the dlp/zombie start." % rc)
 
 
 # ---- dna (chr17 / sig_c21 variants) --------------------------------

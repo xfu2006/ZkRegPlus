@@ -2067,6 +2067,20 @@ def same_fx_check(sizes):
     return None
 
 
+def same_fx_build():
+    """Task003: rebuild FX/emails from the Enron corpus (same_fixture.py).
+    None when done, else why not."""
+    try:
+        p = os.path.join(MS_DLP_SCRIPTS_DIR, "same_fixture.py")
+        spec = importlib.util.spec_from_file_location("same_fixture", p)
+        m = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(m)
+        m.build(SAME_FX_DIR, REPO)
+    except Exception as e:
+        return "fixture not built: %s" % e
+    return None
+
+
 SAME_DISCHARGE_RE = re.compile(r"SAME discharge (\S+) fail (true|false)")
 SAME_BEGIN_RE = re.compile(r"SAME fold begin i=(\d+) size=(\d+) n=(\d+)")
 SAME_END_RE = re.compile(r"SAME fold end i=(\d+)")
@@ -2152,7 +2166,7 @@ def run_same_dlp(mode, ctx, rc_main):
         ctx.note("BORA same-sample skipped under --half 1")
         return 0
     sizes = same_sizes(mode)
-    bad = same_fx_check(sizes)
+    bad = same_fx_build() or same_fx_check(sizes)
     if bad:
         ctx.note("BORA same-sample not run: %s" % bad)
         return 6
@@ -4367,6 +4381,9 @@ def zombie_check_start(mode):
     """DLP_T1001: same_zombie --check-start (rules + preflight) with the
     leaf's own argv.  None when it exits 0, else the refusal with its
     last 20 lines."""
+    why = same_fx_build()
+    if why:
+        return "REFUSED: zombie %s" % why
     cmd = [sys.executable, "-I", zombie_script(mode)] \
         + zombie_args(mode) + ["--check-start"]
     try:
@@ -5955,6 +5972,11 @@ def same_plan_check(plan, kept=()):
         why = same_only_refusal()
         if why:
             return "REFUSED: %s=1: %s" % (SAME_ONLY_ENV, why)
+    if ("dlp" in plan.leaf_keys and "dlp" not in kept
+            and plan.mode in ("dry", "full")):
+        why = same_fx_build()     # Task003: at hour 0, not after the main run
+        if why:
+            return "REFUSED: dlp %s" % why
     if "zombie" in plan.leaf_keys:
         cap = os.environ.get(SAME_CAP_ENV)
         if cap is not None:
@@ -8463,6 +8485,7 @@ def main():
 
 _MOD = sys.modules[__name__]
 _REAL_FIGS_AFTER_RUN = figs_after_run   # ALL_T1019: setUpModule stubs it
+_REAL_SAME_FX_BUILD = same_fx_build     # Task003: setUpModule stubs it
 
 # The suite must be runnable WHILE a production job is live.  Every
 # spawn helper repoints the CURRENT_JOB symlinks, and JobHandle globs
@@ -8561,6 +8584,10 @@ def setUpModule():
     p.start()
     _TEST_PATCHES.append(p)
     p = mock.patch.object(_MOD, "figs_after_run")   # ALL_T1019: no real figs
+    p.start()
+    _TEST_PATCHES.append(p)
+    p = mock.patch.object(_MOD, "same_fx_build",    # Task003: no real writes
+                          return_value=None)
     p.start()
     _TEST_PATCHES.append(p)
     os.makedirs(os.path.join(_TEST_TMP.name, "job_logs"), exist_ok=True)
@@ -15051,6 +15078,9 @@ class SameDlpPredicateTest(unittest.TestCase):
                 self.assertIsNotNone(self._check(text, n, s))
 
     def test_fixture_check_passes_on_repo_fixture(self):
+        if not os.path.isdir(os.path.join(SAME_FX_DIR, "emails")):
+            self.skipTest("fixture not built: run data/src_sig/ms_dlp/"
+                          "scripts/same_fixture.py")
         self.assertIsNone(same_fx_check([1000, 2000, 4000]))
 
 
@@ -15063,6 +15093,9 @@ class RunSameDlpTest(unittest.TestCase):
         p = mock.patch.object(_MOD, "RAW_DATA_ROOT",
                               os.path.join(self.tmp.name, "raw"))
         p.start()
+        self.addCleanup(p.stop)
+        p = mock.patch.object(_MOD, "same_fx_check", return_value=None)
+        p.start()                       # Task003: no built fixture needed
         self.addCleanup(p.stop)
         self.log = os.path.join(self.tmp.name, "same_dlp.log")
         self.ctx = mock.Mock(_ts="20261116_000000", raw_data=[])
@@ -15119,6 +15152,53 @@ class RunSameDlpTest(unittest.TestCase):
              mock.patch.object(_MOD, "run_rust_example") as rre:
             self.assertEqual(run_same_dlp("full", self.ctx, 0), 6)
         rre.assert_not_called()
+
+
+class SameFxBuildTest(unittest.TestCase):
+    """Task003: the fixture build gates both same-sample jobs."""
+
+    def setUp(self):
+        t = tempfile.TemporaryDirectory()
+        self.addCleanup(t.cleanup)
+        self.repo, self.fx = t.name, os.path.join(t.name, "fx")
+        os.makedirs(self.fx)
+        p = mock.patch.multiple(_MOD, SAME_FX_DIR=self.fx, REPO=self.repo)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_missing_corpus_names_install(self):
+        shutil.copy(SAME_FX_IDS, self.fx)
+        self.assertRegex(_REAL_SAME_FX_BUILD(),
+                         r"^fixture not built: e-mail 1000_01: .*"
+                         r"python3 scripts/INSTALL.py --data email$")
+        self.assertEqual(os.listdir(self.fx), ["ids.tsv"])
+
+    def test_builds_from_corpus(self):
+        b = b"x\r\n\r\ny" * 150
+        with open(os.path.join(self.repo, "e"), "wb") as f:
+            f.write(b)
+        sha = [hashlib.sha256(x).hexdigest() for x in (b, b + b"\n" * 100)]
+        with open(os.path.join(self.fx, "ids.tsv"), "w") as f:
+            f.write("id\tsource_path\torig_bytes\tarm\tsha256_orig\t"
+                    "sha256_padded\n1000_01\te\t900\t1000\t%s\t%s\n"
+                    % tuple(sha))
+        self.assertIsNone(_REAL_SAME_FX_BUILD())
+        for kind, want in (("orig", b), ("padded", b + b"\n" * 100)):
+            with open(os.path.join(self.fx, "emails", kind, "1000_01.eml"),
+                      "rb") as f:
+                self.assertEqual(f.read(), want)
+
+    def test_build_failure_refuses_both_jobs(self):
+        ctx = mock.Mock()
+        with mock.patch.object(_MOD, "same_fx_build", return_value="no fx"), \
+             mock.patch.object(_MOD.subprocess, "run") as run, \
+             mock.patch.object(_MOD, "run_rust_example") as rre:
+            self.assertEqual(zombie_check_start("dry"),
+                             "REFUSED: zombie no fx")
+            self.assertEqual(run_same_dlp("dry", ctx, 0), 6)
+        run.assert_not_called()
+        rre.assert_not_called()
+        ctx.note.assert_called_once_with("BORA same-sample not run: no fx")
 
 
 class RunLeafFullNeoAfterTest(unittest.TestCase):
@@ -15360,6 +15440,19 @@ class SamePlanCheckTest(unittest.TestCase):
             self.assertIn(word, r)
             self.assertIn("ZeroDivisionError", r)
             self.assertNotIn("line 5\n", r)
+
+    def test_dlp_fixture_build_at_plan_start(self):
+        """Task003: a dlp plan builds the fixture at hour 0; a kept dlp
+        leaf or a plan without dlp does not."""
+        with mock.patch.object(_MOD, "same_fx_build",
+                               return_value="fixture not built: x") as b:
+            for run in ("dry_run", "full_run"):
+                self.assertEqual(same_plan_check(self._plan(run, "dlp")),
+                                 "REFUSED: dlp fixture not built: x")
+            self.assertIsNone(same_plan_check(self._plan("full_run", "dlp"),
+                                              kept=("dlp",)))
+            self.assertIsNone(same_plan_check(self._plan("full_run", "dna")))
+        self.assertEqual(b.call_count, 2)
 
 
 class SameScopeTest(unittest.TestCase):

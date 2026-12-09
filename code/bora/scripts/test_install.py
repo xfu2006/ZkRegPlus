@@ -168,6 +168,31 @@ class PrebuildTest(unittest.TestCase):
         self.assertIn("--skip-zombie-build", open(IN.__file__).read())
 
 
+class EmailFixtureTest(unittest.TestCase):
+    """Task003: --data email rebuilds the same-sample e-mails last."""
+
+    def _run(self, rc):
+        seen, out = [], []
+
+        def run(cmd):
+            seen.append(cmd)
+            return subprocess.CompletedProcess(cmd, rc)
+        with mock.patch.object(IN, "cmu_email_available", return_value=True), \
+             mock.patch.object(IN, "install_email_from_cmu",
+                               lambda: seen.append("corpus")), \
+             mock.patch.object(IN.subprocess, "run", run), \
+             mock.patch("builtins.print", lambda *a: out.extend(a)):
+            IN.install_dataset_email()
+        self.assertEqual(seen, ["corpus",
+                                [sys.executable, "-I", IN.SAME_FIXTURE]])
+        return " ".join(out)
+
+    def test_fixture_cli_runs_after_corpus_and_only_warns(self):
+        self.assertTrue(os.path.isfile(IN.SAME_FIXTURE))
+        self.assertEqual(self._run(0), "")
+        self.assertIn("WARN: same-sample fixture not built (rc 1)",
+                      self._run(1))
+
 
 class TmpBindTest(unittest.TestCase):
     """ALL_T1013 K15: small /tmp, bind /tmp/bora_install and

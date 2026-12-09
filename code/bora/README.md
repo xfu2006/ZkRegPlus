@@ -43,7 +43,7 @@ fetches all five data packs (~5.8 GB). For individual packs, run
 | `paper_data` | recorded run logs | 0.05 GB | step 1 (`figs`) |
 | `dna` | chr17 corpus + Reef baseline | 0.43 GB | `dna`, `reef` |
 | `binexec` | CentOS binaries | 1.5 GB | `clam`, `scale_clam` |
-| `email` | Enron corpus | 3.8 GB | `dlp`, `scale_dlp` |
+| `email` | Enron corpus | 3.8 GB | `dlp`, `scale_dlp`, `zombie` |
 | `zombie` | Zombie (NSDI'24) baseline | 0.04 GB | `zombie` |
 
 
@@ -90,7 +90,7 @@ pick from the menu (`python3 scripts/PAPER_DATA.py`, then `dry_run`).
 | `dlp` | DLP | 2.4 min / 6.5 GB | `email` |
 | `dna` | Dna | 7.0 min / 15.9 GB | `dna` |
 | `clam` | Clamav | 8.7 min / 17.1 GB | `binexec` |
-| `zombie` | Zombie | 15.5 min / 30.3 GB (cold) | `zombie` |
+| `zombie` | Zombie | 15.5 min / 30.3 GB (cold) | `zombie,email` |
 | `reef` | Reef | 31.9 min / 28.5 GB | `dna` |
 | `lkup` | Analyze lkup | 3.5 min / 8.3 GB | `email,dna,binexec` |
 | `scale_clam` | Scale-ClamAV | 7.3 min / 5.2 GB | `binexec` |
@@ -123,7 +123,7 @@ column.
 | `dlp` | DLP | 58.6 h / ~700 GB | `email` |
 | `dna` | Dna | 5.8 h / 529 GB | `dna` |
 | `clam` | Clamav | 23.6 h / ~900 GB | `binexec` |
-| `zombie` | Zombie | 44.4 h / 952 GB | `zombie` |
+| `zombie` | Zombie | 44.4 h / 952 GB | `zombie,email` |
 | `reef` | Reef | 5.0 h / 29 GB | `dna` |
 | `lkup` | Analyze lkup | 1.8 h / 73 GB | `email,dna,binexec` |
 | `scale_clam` | Scale-ClamAV | 7.1 h / 148 GB | `binexec` |
@@ -149,7 +149,7 @@ RSS are derived provisioning floors, not metered peaks.
 | `full_run --items dna` | Table 3 Dna col (`tbl:overall-perf`), T8 Dna (`tbl:component-cost`), T9 BORA cells (`tab:dna-reef-bora`), T4 (`tab:compare-all`) | `dna` | 5.8 h / 529 GB | `R/jet1tb/full_dna.tgz` |
 | `full_run --items clam` | Table 3 Mal col, T8 Mal, T4 | `binexec` | 23.6 h / ~900 GB | `R/jet1tb/full_clam.part{1,2}.tgz` |
 | `full_run --items dlp` | Table 3 Dlp col, T8 Dlp, T11 BORA basis (`tab:compare-zombie-bora`), T4 | `email` | 58.6 h / ~700 GB | `R/jet1tb/full_dlp.part{1,2}.tgz` |
-| `full_run --items zombie` | Table 10 (`tab:zombie-data`), T11 + T4 Zombie cells | `zombie` | 44.4 h / 952 GB | `R/jet1tb/run_zombie_regex_zombie_international.log` |
+| `full_run --items zombie` | Table 10 (`tab:zombie-data`), T11 + T4 Zombie cells | `zombie,email` | 44.4 h / 952 GB | `R/jet1tb/run_zombie_regex_zombie_international.log` |
 | `full_run --items reef` | Table 9 Reef buckets, T4 Reef row | `dna` | 5.0 h / 29 GB | `R/jet1tb/reef_sample_run.log` |
 | `full_run --items lkup` | Table 7 (`tbl:lkup`) | `email,dna,binexec` | 1.8 h / 73 GB | `R/any_server/lookup_stats.dat` |
 | `full_run --items effective` | Tables 2, 5, 6 (`tab:eff-pair`, `tab:eff-size`, `tab:eff-size-dlp`) | `email,dna,binexec` | 1.9 h / 73 GB | `R/any_server/eval_effective.txt` |
@@ -223,11 +223,13 @@ hour 0 refuses and prints the commands to run by hand.
   binaries, scanned against the ClamAV rule base) and the Enron e-mail
   corpus.
 - **Enron corpus — obtained, not redistributed.** We host no copy and
-  ship no message content, only file paths. `INSTALL.py` downloads a
-  public release — deemed public domain for research use — and checks
-  a recorded SHA-256 digest. Used only as a bulk text workload: BORA
-  proves non-match, and the paper reports aggregate counts and
-  timings, never message content.
+  ship no message content, only file paths. The 96 same-sample e-mails
+  are rebuilt from the installed corpus by path and SHA-256 (`ids.tsv`,
+  `same_fixture.py`).
+  `INSTALL.py` downloads a public release — deemed public domain for
+  research use — and checks a recorded SHA-256 digest. Used only as a
+  bulk text workload: BORA proves non-match, and the paper reports
+  aggregate counts and timings, never message content.
 - **Handle it as personal data.** The corpus is real correspondence
   that was never scrubbed — published audits report hundreds of Social
   Security numbers and dozens of credit-card numbers still in it. Run

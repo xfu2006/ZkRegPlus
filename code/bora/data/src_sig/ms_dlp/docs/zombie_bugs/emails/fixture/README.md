@@ -31,4 +31,8 @@ Files. emails/orig/<id>.eml, emails/padded/<id>.eml, ids.tsv (id, source
 path, original bytes, arm, sha256 of original, sha256 of padded),
 zombie_check.tsv (per e-mail count of the 194 unchanged Zombie units whose
 circuit rejects the padded copy, from a direct evaluator of the generated
-.zok files).
+.zok files). emails/ is not committed.
+data/src_sig/ms_dlp/scripts/same_fixture.py rebuilds it from the installed
+corpus by path and SHA-256. INSTALL.py --data email runs it, and so does
+PAPER_DATA.py at the dlp and zombie start. Run it by hand before a direct
+same_zombie.py run or cargo test.

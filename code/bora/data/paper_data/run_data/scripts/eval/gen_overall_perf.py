@@ -367,10 +367,16 @@ def _fmt_dur(ms: float) -> str:
     return rf"${m / 60:.2f}$\,hr"
 
 
+# Decimal units for display, as in Table 1 (datasets.py fmt_bytes);
+# _SIZE_B stays binary because the run log's "MB" is MiB.
+_FMT_B = {"GB": (10**9, 2), "MB": (10**6, 0), "KB": (10**3, 0)}
+
+
 def _fmt_size(b: int) -> str:
     for unit in ("GB", "MB", "KB"):
-        if b >= _SIZE_B[unit]:
-            return rf"${b / _SIZE_B[unit]:.1f}$\,{unit}"
+        base, dec = _FMT_B[unit]
+        if b >= base:
+            return rf"${b / base:.{dec}f}$\,{unit}"
     return rf"${b}$\,B"
 
 
@@ -457,12 +463,12 @@ def build_table(per_dataset: dict) -> str:
         r"\begin{tabular}{@{}l r r r rrrr r r@{}}",
         r"\toprule",
         r"        &        &      &       & \multicolumn{4}{c}{Stage 1: Main Folding}",
-        r"        & \multicolumn{1}{c}{Stage 2} & \\",
+        r"        & \multicolumn{1}{c}{Stage 2: Compression} & \\",
         r"\cmidrule(lr){5-8}\cmidrule(lr){9-9}",
         r"Dataset & Corpus & Jobs & Steps & Sel. & Commit wit. & Fold "
-        r"& Total\,/\,Wall (jobs) & Compression & End-to-end \\",
+        r"& Total\,/\,Wall (jobs) & Per job\,/\,Total & End-to-end \\",
         r"        &        &      &       &      &             &      "
-        r"&                       & Per job\,/\,Total & wall \\",
+        r"&                       &                   & wall \\",
         r"\midrule",
         *rows,
         r"\midrule",
@@ -488,7 +494,7 @@ def build_table(per_dataset: dict) -> str:
         r"proof. All timings exclude the one-time circuit configuration search, "
         r"rule database build and key setup. The keys depend only on the "
         r"circuits, so one setup serves every run. The bottom row shows the size "
-        r"and verification cost of one batch proof (mainly the " + ngroth_word +
+        r"and verification cost of one batch proof (including the " + ngroth_word +
         r" Groth16 SNARK proofs); this per-job batch proof is constant size and "
         r"independent of corpus and ruleset size. A run emits one batch proof "
         r"per job, as jobs split a corpus to save wall time.}",

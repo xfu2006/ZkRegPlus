@@ -19,6 +19,8 @@ data/baselines/
 data/debug/sde_aggressive/
 
 data/src_sig/ms_dlp/docs/*.partial.jsonl
+# Task003: same-sample e-mails, rebuilt from the corpus by same_fixture.py
+data/src_sig/ms_dlp/docs/zombie_bugs/emails/fixture/emails/
 
 # the repo-root .gitignore's `*.txt` would otherwise keep this out of
 # `git archive`, which is how prepare_open4s builds the artifact tarball
