@@ -1,0 +1,1853 @@
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -5,6 +5,19 @@
+     "cli"
+ ]
+ resolver = "2"
++[profile.release]
++# or "z"
++opt-level = 1
++debug = 1 # the following enables 'hot' incremental bulid
++incremental = true
++
++[profile.bench]
++# or "z"
++opt-level = 1
++debug = 1 # the following enables 'hot' incremental bulid
++incremental = true
++
++
+ 
+ [patch.crates-io]
+ # The following patch is to use a version of ark-r1cs-std compatible with
+@@ -14,9 +27,16 @@
+ # https://github.com/arkworks-rs/r1cs-std/pull/124 and
+ # https://github.com/arkworks-rs/r1cs-std/pull/126, without including other
+ # changes done between v0.4.0 and this fix which would break compatibility.
+-ark-r1cs-std = { git = "https://github.com/winderica/r1cs-std", branch="cherry-pick" }
++#ark-r1cs-std = { git = "https://github.com/winderica/r1cs-std", branch="cherry-pick" }
++# we ADDED support for pairing
++ark-r1cs-std = { version = "0.4.0", path = "../dependency/r1cs-std", default-features = false } # this is patched at the workspace level
+ # patch ark_curves to use a cherry-picked version which contains
+ # bn254::constraints & grumpkin for v0.4.0 (once arkworks v0.5.0 is released
+ # this will no longer be needed)
+-ark-bn254 = { git = "https://github.com/arnaucube/ark-curves-cherry-picked", branch="cherry-pick"}
+-ark-grumpkin = { git = "https://github.com/arnaucube/ark-curves-cherry-picked", branch="cherry-pick"}
++#ark-bn254 = { git = "https://github.com/arnaucube/ark-curves-cherry-picked", branch="cherry-pick"}
++# we also ADDED support for pairing in r1cs
++ark-bn254 = {version="0.4.0", path = "../dependency/ark-curves-cherry-picked/bn254"}
++#ark-grumpkin = { git = "https://github.com/arnaucube/ark-curves-cherry-picked", branch="cherry-pick"}
++ark-grumpkin = { path="../dependency/ark-curves-cherry-picked/grumpkin"}
++ark-relations = {version="0.4.0", path="../dependency/ark-relations", default-features=false}
++ark-groth16 = {version="0.4.0", path="../dependency/ark-groth16"} # T934
+--- a/README.md
++++ b/README.md
+@@ -1,4 +1,14 @@
+ # sonobe
++This is a MOD of Sonobe (we name it as ``sonobe_mod''). 
++We added a new folding scheme in folding-schemes/: foldpot.
++It is mainly a modified supernova + cyclefold scheme, integrating
++the lookup scheme from Hab22, CQ, and Mangrove, tailored for the
++ZkregPlus project (for proving free of large collections of 
++malware regex signatures). The branch fork starts from
++snapshot: 21ff3cf1ab825dd1c741cf0f028ac5934ef0f19d of the original
++Sonobe repo. 
++
++Author: BORA paper author
+ 
+ Experimental folding schemes library implemented jointly by [0xPARC](https://0xparc.org/) and [PSE](https://pse.dev).
+ 
+--- a/cli/Cargo.toml
++++ b/cli/Cargo.toml
+@@ -3,6 +3,7 @@
+ version = "0.1.0"
+ edition = "2021"
+ 
++
+ [dependencies]
+ ark-ec = "0.4"
+ ark-ff = "0.4"
+--- a/examples/external_inputs.rs
++++ b/examples/external_inputs.rs
+@@ -188,7 +188,7 @@
+ 
+     println!("Prepare Nova's ProverParams & VerifierParams");
+     let nova_preprocess_params = PreprocessorParam::new(poseidon_config, F_circuit.clone());
+-    let nova_params = N::preprocess(&mut rng, &nova_preprocess_params).unwrap();
++    let nova_params = N::preprocess(&mut rng, &nova_preprocess_params, 0).unwrap();
+ 
+     println!("Initialize FoldingScheme");
+     let mut folding_scheme = N::init(&nova_params, F_circuit, initial_state.clone()).unwrap();
+@@ -207,7 +207,7 @@
+         folding_scheme.state()
+     );
+ 
+-    let (running_instance, incoming_instance, cyclefold_instance) = folding_scheme.instances();
++    let (running_instance, incoming_instance, cyclefold_instance, _) = folding_scheme.instances();
+ 
+     println!("Run the Nova's IVC verifier");
+     N::verify(
+@@ -217,7 +217,8 @@
+         Fr::from(num_steps as u32),
+         running_instance,
+         incoming_instance,
+-        cyclefold_instance,
++        cyclefold_instance, 
++		None
+     )
+     .unwrap();
+ }
+--- a/examples/full_flow.rs
++++ b/examples/full_flow.rs
+@@ -100,7 +100,7 @@
+ 
+     // prepare the Nova prover & verifier params
+     let nova_preprocess_params = PreprocessorParam::new(poseidon_config.clone(), f_circuit);
+-    let nova_params = N::preprocess(&mut rng, &nova_preprocess_params).unwrap();
++    let nova_params = N::preprocess(&mut rng, &nova_preprocess_params, 0).unwrap();
+ 
+     // initialize the folding scheme engine, in our case we use Nova
+     let mut nova = N::init(&nova_params, f_circuit, z_0).unwrap();
+--- a/examples/multi_inputs.rs
++++ b/examples/multi_inputs.rs
+@@ -142,7 +142,7 @@
+ 
+     println!("Prepare Nova ProverParams & VerifierParams");
+     let nova_preprocess_params = PreprocessorParam::new(poseidon_config, F_circuit);
+-    let nova_params = N::preprocess(&mut rng, &nova_preprocess_params).unwrap();
++    let nova_params = N::preprocess(&mut rng, &nova_preprocess_params, 0).unwrap();
+ 
+     println!("Initialize FoldingScheme");
+     let mut folding_scheme = N::init(&nova_params, F_circuit, initial_state.clone()).unwrap();
+@@ -154,7 +154,7 @@
+         println!("Nova::prove_step {}: {:?}", i, start.elapsed());
+     }
+ 
+-    let (running_instance, incoming_instance, cyclefold_instance) = folding_scheme.instances();
++    let (running_instance, incoming_instance, cyclefold_instance, _) = folding_scheme.instances();
+ 
+     println!("Run the Nova's IVC verifier");
+     N::verify(
+@@ -165,6 +165,7 @@
+         running_instance,
+         incoming_instance,
+         cyclefold_instance,
++		None,
+     )
+     .unwrap();
+ }
+--- a/examples/sha256.rs
++++ b/examples/sha256.rs
+@@ -127,7 +127,7 @@
+ 
+     println!("Prepare Nova ProverParams & VerifierParams");
+     let nova_preprocess_params = PreprocessorParam::new(poseidon_config, F_circuit);
+-    let nova_params = N::preprocess(&mut rng, &nova_preprocess_params).unwrap();
++    let nova_params = N::preprocess(&mut rng, &nova_preprocess_params, 0).unwrap();
+ 
+     println!("Initialize FoldingScheme");
+     let mut folding_scheme = N::init(&nova_params, F_circuit, initial_state.clone()).unwrap();
+@@ -138,7 +138,7 @@
+         println!("Nova::prove_step {}: {:?}", i, start.elapsed());
+     }
+ 
+-    let (running_instance, incoming_instance, cyclefold_instance) = folding_scheme.instances();
++    let (running_instance, incoming_instance, cyclefold_instance, _) = folding_scheme.instances();
+ 
+     println!("Run the Nova's IVC verifier");
+     N::verify(
+@@ -149,6 +149,7 @@
+         running_instance,
+         incoming_instance,
+         cyclefold_instance,
++		None
+     )
+     .unwrap();
+ }
+--- a/folding-schemes/Cargo.toml
++++ b/folding-schemes/Cargo.toml
+@@ -4,40 +4,53 @@
+ edition = "2021"
+ 
+ [dependencies]
++libc = "0.2"
++itertools = "0.14.0"
+ ark-ec = "^0.4.0"
+ ark-ff = "^0.4.0"
+ ark-poly = "^0.4.0"
+ ark-std = "^0.4.0"
+-ark-crypto-primitives = { version = "^0.4.0", default-features = false, features = ["r1cs", "sponge", "crh"] }
++#ark-crypto-primitives = { version = "^0.4.0", default-features = false, features = ["r1cs", "sponge", "crh"] }
++ark-crypto-primitives = { version = "^0.4.0", default-features = true, features = ["r1cs", "sponge", "crh"] }
+ ark-grumpkin = {version="0.4.0"}
+ ark-poly-commit = "^0.4.0"
+ ark-relations = { version = "^0.4.0", default-features = false }
+-ark-r1cs-std = { version = "0.4.0", default-features = false } # this is patched at the workspace level
++#ark-relations = { version = "^0.4.0", default-features = true}
++ark-r1cs-std = { version = "0.4.0", default-features = true} # this is patched at the workspace level
++#ark-r1cs-std = { version = "0.4.0", path = "../dependency/r1cs-std", default-features = false } # this is patched at the workspace level
+ ark-snark = { version = "^0.4.0"}
+ ark-serialize = "^0.4.0"
+-ark-circom = { git = "https://github.com/arnaucube/circom-compat" }
+ thiserror = "1.0"
+ rayon = "1.7.0"
+ num-bigint = "0.4"
+ num-integer = "0.1"
+ color-eyre = "=0.6.2"
+ ark-bn254 = {version="0.4.0"}
++#ark-bn254 = {version="0.4.0", path = "../dependency/ark-curves-cherry-picked/bn254"}
+ ark-groth16 = { version = "^0.4.0" }
+ sha3 = "0.10"
+-ark-noname = { git = "https://github.com/dmpierre/ark-noname", branch="feat/sonobe-integration" }
+-noname = { git = "https://github.com/dmpierre/noname" }
+ serde_json = "1.0.85"                                                                # to (de)serialize JSON
+ serde = "1.0.203"
++rand = "0.8.5"
++memory-stats = "1.0.0"
++utils = {path="../../../crates/utils"}
+ 
+ # tmp import for espresso's sumcheck
+ espresso_subroutines = {git="https://github.com/EspressoSystems/hyperplonk", package="subroutines"}
++sha2 = "0.10.8"
++rand_chacha = "0.3.1"
+ 
+ [dev-dependencies]
+ ark-pallas = {version="0.4.0", features=["r1cs"]}
+ ark-vesta = {version="0.4.0", features=["r1cs"]}
+ ark-bn254 = {version="0.4.0", features=["r1cs"]}
++#ark-bn254 = {version="0.4.0", path = "../dependency/ark-curves-cherry-picked/bn254"}
+ ark-grumpkin = {version="0.4.0", features=["r1cs"]}
+ rand = "0.8.5"
++# `rand` feature: the test module in src/folding/circuits/nonnative/
++# uint.rs uses num_bigint::RandBigInt.  dev-dependency only, so the
++# release build graph is unchanged.
++num-bigint = { version = "0.4", features = ["rand"] }
+ tracing = { version = "0.1", default-features = false, features = [ "attributes" ] }
+ tracing-subscriber = { version = "0.2" }
+ 
+@@ -51,7 +64,9 @@
+     "ark-ec/parallel",  
+     "ark-poly/parallel", 
+     "ark-crypto-primitives/parallel",  
+-    "ark-r1cs-std/parallel",  
++    "ark-r1cs-std/parallel",
++    "ark-groth16/parallel",
++    "ark-poly-commit/parallel",
+     ]
+ 
+ 
+@@ -66,3 +81,4 @@
+ [[example]]
+ name = "external_inputs"
+ path = "../examples/external_inputs.rs"
++
+--- a/folding-schemes/src/commitment/ipa.rs
++++ b/folding-schemes/src/commitment/ipa.rs
+@@ -95,6 +95,11 @@
+         Ok(params.h.mul(r) + C::msm_unchecked(&params.generators[..a.len()], a))
+     }
+ 
++	// added for retrieving the key for qa-nizk
++	fn pkey_in_affine(_pkey: &Self::ProverParams, _size: usize) -> Vec<C::Affine>{
++		unimplemented!("pkey_in_affine not implemented yet");
++	}
++
+     fn prove(
+         params: &Self::ProverParams,
+         transcript: &mut impl Transcript<C::ScalarField>,
+--- a/folding-schemes/src/commitment/kzg.rs
++++ b/folding-schemes/src/commitment/kzg.rs
+@@ -83,6 +83,54 @@
+     _e: PhantomData<E>,
+ }
+ 
++impl<'a, E, const H: bool> KZG<'a, E, H> where E: Pairing{
++
++	/// batch prove a collection of polynomials and provide
++	/// the aggregated poly evaluates to a certain challenge point
++	/// and yiled a value.
++    pub fn batch_prove_with_challenge(
++        params: &ProverKey<'a,E::G1>,
++        challenge: E::ScalarField,
++        v: &Vec<Vec<E::ScalarField>>,
++		rand_comb: E::ScalarField
++    ) -> Result<Proof<E::G1>, Error> {
++		let k = v.len();
++		let mut factor = E::ScalarField::one();
++		let mut polynomial = poly_from_vec(vec![E::ScalarField::zero()])?;
++		for i in 0..k{
++			let new_vec = v[i].par_iter().map(|x| *x*factor).
++				collect::<Vec<E::ScalarField>>();
++			let poly = poly_from_vec(new_vec.to_vec())?;
++			polynomial = polynomial + poly;
++			factor = factor * rand_comb;
++		}
++		check_degree_is_too_large(polynomial.degree(), params.powers_of_g.len())?;
++        let divisor = DensePolynomial::<E::ScalarField>
++			::from_coefficients_vec(vec![
++            	-challenge, E::ScalarField::one(),
++        ]);
++        let (witness_poly, remainder_poly) = DenseOrSparsePolynomial
++			::from(&polynomial)
++            .divide_with_q_and_r(&DenseOrSparsePolynomial::from(&divisor))
++            .unwrap();
++        let eval = if remainder_poly.is_zero() {
++            E::ScalarField::zero()
++        } else {
++            remainder_poly[0]
++        };
++        check_degree_is_too_large(witness_poly.degree(), 
++			params.powers_of_g.len())?;
++        let (num_leading_zeros, witness_coeffs) =
++            skip_first_zero_coeffs_and_convert_to_bigints(&witness_poly);
++        let proof = <E::G1 as VariableBaseMSM>::msm_bigint(
++            &params.powers_of_g[num_leading_zeros..],
++            &witness_coeffs,
++        );
++
++        Ok(Proof { eval, proof })
++	}
++}
++
+ impl<'a, E, const H: bool> CommitmentScheme<E::G1, H> for KZG<'a, E, H>
+ where
+     E: Pairing,
+@@ -106,6 +154,8 @@
+         mut rng: impl RngCore,
+         len: usize,
+     ) -> Result<(Self::ProverParams, Self::VerifierParams), Error> {
++		/* COMMENTED OUT by BORA paper author
++		 as kzg10 costing 3x times of RAM than what is needed.
+         let len = len.next_power_of_two();
+         let universal_params =
+             KZG10::<E, DensePolynomial<E::ScalarField>>::setup(len, false, &mut rng)
+@@ -123,10 +173,68 @@
+             prepared_beta_h: universal_params.prepared_beta_h.clone(),
+         };
+         Ok((powers, vk))
++		*/
++		//THE following code is mainly adapted from kzg10 of arkworks/poly-commit/kzg10
++		//we simply skipped the construction of neg_powers_of_h and
++		//powers_of_gamma_g
++		use ark_std::UniformRand;
++		use ark_ec::scalar_mul::fixed_base::FixedBase;
++		use std::ops::Mul;
++
++        let len = len.next_power_of_two();
++		let beta = E::ScalarField::rand(&mut rng);
++        let g = E::G1::rand(&mut rng);
++		let gamma_g = E::G1::rand(&mut rng);
++		let h = E::G2::rand(&mut rng);
++		let max_degree = len;
++
++		let mut powers_of_beta = vec![E::ScalarField::one(); max_degree+2];
++        let mut cur = beta;
++        for i in 0..=max_degree {
++            //powers_of_beta.push(cur);
++			powers_of_beta[i+1] = cur;
++            cur *= &beta;
++        }
++
++		let window_size = FixedBase::get_mul_window_size(max_degree + 1);
++		let scalar_bits = E::ScalarField::MODULUS_BIT_SIZE as usize;
++        let g_table = FixedBase::get_window_table(scalar_bits, 
++			window_size, g);
++        let powers_of_g = FixedBase::msm::<E::G1>(
++			scalar_bits, window_size, &g_table, &powers_of_beta);
++
++		let aff_powers_of_g = <E::G1 as CurveGroup>::normalize_batch(
++			&powers_of_g);
++		// to save RAM: we use the following
++		//THIS IS VERY SLOW THOUGH, par_into_iter()?
++		//let aff_powers_of_g = powers_of_g.into_iter().map(|g|
++		//	g.into_affine()).collect::<Vec<_>>();
++		//use rayon::iter::IntoParallelIterator;
++		//let aff_powers_of_g = powers_of_g.into_par_iter().map(|g|
++		//	g.into_affine()).collect::<Vec<_>>();
++        let powers = ProverKey::<E::G1> {
++            powers_of_g: ark_std::borrow::Cow::Owned(aff_powers_of_g),
++        };
++
++		let h = h.into_affine();
++        let beta_h = h.mul(beta).into_affine();
++        let prepared_h = h.into();
++        let prepared_beta_h = beta_h.into();
++
++        let vk = VerifierKey {
++            g: g.into(),
++            gamma_g: gamma_g.into(),
++            h: h,
++            beta_h: beta_h,
++            prepared_h: prepared_h,
++            prepared_beta_h: prepared_beta_h,
++        };
++        Ok((powers, vk))
++
+     }
+ 
+     /// commit implements the CommitmentScheme commit interface, adapting the implementation from
+-    /// https://github.com/arkworks-rs/poly-commit/tree/c724fa666e935bbba8db5a1421603bab542e15ab/poly-commit/src/kzg10/mod.rs#L178
++    /// <https://github.com/arkworks-rs/poly-commit/tree/c724fa666e935bbba8db5a1421603bab542e15ab/poly-commit/src/kzg10/mod.rs#L178>
+     /// with the main difference being the removal of the blinding factors and the no-dependency to
+     /// the Pairing trait.
+     fn commit(
+@@ -150,8 +258,14 @@
+         Ok(commitment)
+     }
+ 
++	// added for retrieving the key for qa-nizk
++	fn pkey_in_affine(pkey: &Self::ProverParams, size: usize) -> Vec<E::G1Affine>{
++		pkey.powers_of_g[0..size].to_vec()
++	}
++
++
+     /// prove implements the CommitmentScheme prove interface, adapting the implementation from
+-    /// https://github.com/arkworks-rs/poly-commit/tree/c724fa666e935bbba8db5a1421603bab542e15ab/poly-commit/src/kzg10/mod.rs#L307
++    /// <https://github.com/arkworks-rs/poly-commit/tree/c724fa666e935bbba8db5a1421603bab542e15ab/poly-commit/src/kzg10/mod.rs#L307>
+     /// with the main difference being the removal of the blinding factors and the no-dependency to
+     /// the Pairing trait.
+     fn prove(
+@@ -184,16 +298,17 @@
+         // Compute q(x) = (p(x) - p(z)) / (x-z). Observe that this quotient does not change with z
+         // because p(z) is the remainder term. We can therefore omit p(z) when computing the
+         // quotient.
+-        let divisor = DensePolynomial::<E::ScalarField>::from_coefficients_vec(vec![
+-            -challenge,
+-            E::ScalarField::one(),
+-        ]);
+-        let (witness_poly, remainder_poly) = DenseOrSparsePolynomial::from(&polynomial)
+-            .divide_with_q_and_r(&DenseOrSparsePolynomial::from(&divisor))
++		// comment out the following divide_with_q_and_r for better performance
++		// by BORA paper author
++        //let divisor = DensePolynomial::<E::ScalarField>::from_coefficients_vec(vec![ -challenge, E::ScalarField::one(), ]);
++    //    let (witness_poly, remainder_poly) = DenseOrSparsePolynomial::from(&polynomial)
++     //       .divide_with_q_and_r(&DenseOrSparsePolynomial::from(&divisor))
+             // the panic inside `divide_with_q_and_r` should never be reached, since the divisor
+             // polynomial is constructed right before and is set to not be zero. And the `.unwrap`
+             // should not give an error.
+-            .unwrap();
++      //      .unwrap();
++	    let (witness_poly, remainder_poly) = deg1_div(&polynomial.coeffs, 
++			&challenge).unwrap();
+ 
+         let eval = if remainder_poly.is_zero() {
+             E::ScalarField::zero()
+@@ -283,11 +398,33 @@
+         .collect::<Vec<_>>()
+ }
+ 
++/// perform a division (added by BORA paper author to improve division performance
++/// Assumtpion: the poly represented by coef can be perfectly
++/// divided by (x-d). We just do school boook division.
++fn deg1_div<F:PrimeField>(coefs: &Vec<F>, d: &F)->Result<(DensePolynomial<F>,DensePolynomial<F>),Error>{
++	let n = coefs.len();
++	let d:F = *d;
++	let mut vec_coef = coefs.clone();
++	let mut quot = vec![F::zero(); n-1];
++	for j in 0..n-1{
++		let idx = n -1 - j;
++		let q = vec_coef[idx];
++		quot[idx-1] = q;
++		vec_coef[idx-1] += d * q;
++	}
++	let quot_poly = DensePolynomial::<F>::from_coefficients_vec(quot);
++	let remain_poly = DensePolynomial::<F>::from_coefficients_vec(
++		vec![vec_coef[0]]);
++
++	Ok( (quot_poly, remain_poly) )
++}
++
+ #[cfg(test)]
+ mod tests {
+     use ark_bn254::{Bn254, Fr, G1Projective as G1};
+     use ark_crypto_primitives::sponge::{poseidon::PoseidonSponge, CryptographicSponge};
+     use ark_std::{test_rng, UniformRand};
++	use std::ops::Mul;
+ 
+     use super::*;
+     use crate::transcript::poseidon::poseidon_canonical_config;
+@@ -311,4 +448,50 @@
+         // verify the proof:
+         KZG::<Bn254>::verify(&vk, transcript_v, &cm, &proof).unwrap();
+     }
++
++    #[test]
++    fn test_kzg_batch() {
++		// create 3 polynomials and batch prove them at a given point.
++        let mut rng = &mut test_rng();
++        let poseidon_config = poseidon_canonical_config::<Fr>();
++        let _transcript_p = &mut PoseidonSponge::<Fr>::new(&poseidon_config);
++        let _transcript_v = &mut PoseidonSponge::<Fr>::new(&poseidon_config);
++
++        let n = 10;
++		let k = 3;
++		let ch = Fr::rand(&mut rng);
++		let rc = Fr::rand(&mut rng);
++        let (pk, vk): (ProverKey<G1>, VerifierKey<Bn254>) =
++            KZG::<Bn254>::setup(&mut rng, n).unwrap();
++		let mut v2d = vec![];
++		let mut cm2d = vec![];
++		let mut cm_all = G1::zero();
++		let mut factor = Fr::one();
++		let mut eval_all = Fr::zero();
++		let zero = Fr::zero();
++		for _i in 0..k{
++        	let v: Vec<Fr>=std::iter::repeat_with(||Fr::rand(rng)).take(n)
++				.collect();
++        	let cm = KZG::<Bn254>::commit(&pk, &v, &Fr::zero()).unwrap();
++			cm_all = cm_all + cm.mul(factor);
++			let prf = KZG::<Bn254>::prove_with_challenge(&pk, ch, &v, &zero, 
++				None);
++			eval_all = eval_all + prf.unwrap().eval * factor;
++
++			v2d.push(v);
++			cm2d.push(cm);
++
++
++			factor = factor * rc;
++		}
++
++		//1. batch proof
++        let proof=KZG::<Bn254>::batch_prove_with_challenge(&pk, ch,  &v2d, rc)
++			.expect("prf generation error");
++        let b_res = KZG::<Bn254>::verify_with_challenge(&vk, ch, &cm_all, &proof);
++		assert!(b_res.is_ok(), "batch verify failure");
++
++		//2. verify the eval
++		assert!(proof.eval == eval_all, "eval_all not match");
++    }
+ }
+--- a/folding-schemes/src/commitment/mod.rs
++++ b/folding-schemes/src/commitment/mod.rs
+@@ -26,6 +26,27 @@
+         len: usize,
+     ) -> Result<(Self::ProverParams, Self::VerifierParams), Error>;
+ 
++    /// T939: keys derived from a public tag. Defaults to `setup` for
++    /// schemes whose setup needs a trapdoor (KZG, IPA).
++    fn setup_tagged(
++        rng: impl RngCore,
++        len: usize,
++        _tag: &[u8],
++    ) -> Result<(Self::ProverParams, Self::VerifierParams), Error> {
++        Self::setup(rng, len)
++    }
++
++	// added for retrieving the key for qa-nizk
++	fn pkey_in_affine(pkey: &Self::ProverParams, size: usize) -> Vec<C::Affine>;
++
++	/// prefix of the key sufficient to commit vectors of length
++	/// <= len; commit() only reads the first |v| generators, so
++	/// the result is identical. Default: full clone.
++	fn trim_pp(pp: &Self::ProverParams, _len: usize)
++	-> Self::ProverParams {
++		pp.clone()
++	}
++
+     fn commit(
+         params: &Self::ProverParams,
+         v: &[C::ScalarField],
+--- a/folding-schemes/src/commitment/pedersen.rs
++++ b/folding-schemes/src/commitment/pedersen.rs
+@@ -1,10 +1,18 @@
++use rayon::prelude::*;
+ use ark_ec::CurveGroup;
+ use ark_ff::Field;
+ use ark_r1cs_std::{boolean::Boolean, groups::GroupOpsBounds, prelude::CurveVar};
+ use ark_relations::r1cs::SynthesisError;
++use ark_ff::PrimeField; //ALL_T1011
++use ark_r1cs_std::{alloc::AllocVar, eq::EqGadget, fields::{fp::FpVar, FieldVar}, R1CSVar, ToConstraintFieldGadget};
++use ark_relations::{lc, r1cs::{ConstraintSystemRef, LinearCombination, Variable}};
+ use ark_serialize::{CanonicalDeserialize, CanonicalSerialize};
+ use ark_std::Zero;
+ use ark_std::{rand::RngCore, UniformRand};
++use ark_std::rand::SeedableRng;
++use ark_ec::AffineRepr;
++use rand_chacha::ChaCha20Rng;
++use sha2::{Digest, Sha256};
+ use core::marker::PhantomData;
+ 
+ use super::CommitmentScheme;
+@@ -30,6 +38,36 @@
+     _c: PhantomData<C>,
+ }
+ 
++/// T939: domain tag of the public-seed (NUMS) Pedersen keys. Changing
++/// it changes every key (and the K4 pp_hash constant).
++const PED_DOMAIN: &[u8] = b"BORA-Pedersen-NUMS-v1";
++const PED_CHUNK: usize = 1 << 14;
++
++/// SHA-256 over length-prefixed parts (injective encoding).
++fn derive_seed(parts: &[&[u8]]) -> [u8; 32] {
++	let mut h = Sha256::new();
++	for p in parts { h.update((p.len() as u64).to_le_bytes()); h.update(p); }
++	h.finalize().into()
++}
++
++impl<C: CurveGroup, const H: bool> Pedersen<C, H> {
++	/// Independent generators (try-and-increment on x). No discrete-log
++	/// relation among them is known to anyone.
++	fn params_from_seed(seed: [u8; 32], len: usize) -> Params<C> {
++		let n = len.next_power_of_two();
++		let mut generators = vec![C::Affine::zero(); n];
++		generators.par_chunks_mut(PED_CHUNK).enumerate().for_each(|(i, out)| {
++			let mut r = ChaCha20Rng::from_seed(
++				derive_seed(&[&seed, &(i as u64).to_le_bytes()]));
++			for g in out.iter_mut() { *g = C::Affine::rand(&mut r); }
++		});
++		assert!(generators.par_iter().all(|g| !g.is_zero()),
++			"Pedersen key holds the identity");
++		let mut rh = ChaCha20Rng::from_seed(derive_seed(&[&seed, b"h"]));
++		Params::<C> { h: C::rand(&mut rh), generators }
++	}
++}
++
+ /// Implements the CommitmentScheme trait for Pedersen commitments
+ impl<C: CurveGroup, const H: bool> CommitmentScheme<C, H> for Pedersen<C, H> {
+     type ProverParams = Params<C>;
+@@ -45,17 +83,34 @@
+         false
+     }
+ 
++    fn trim_pp(pp: &Self::ProverParams, len: usize)
++    -> Self::ProverParams {
++        let n = len.min(pp.generators.len());
++        Params::<C>{
++            h: pp.h,
++            generators: pp.generators[0..n].to_vec(),
++        }
++    }
++
+     fn setup(
+         mut rng: impl RngCore,
+         len: usize,
+     ) -> Result<(Self::ProverParams, Self::VerifierParams), Error> {
+-        let generators: Vec<C::Affine> = std::iter::repeat_with(|| C::Affine::rand(&mut rng))
+-            .take(len.next_power_of_two())
+-            .collect();
+-        let p = Params::<C> {
+-            h: C::rand(&mut rng),
+-            generators,
+-        };
++		//T939: the old b_fast branch (every generator a known multiple
++		//i*2^k of one point) is removed. Seed drawn from the caller rng.
++		let mut seed = [0u8; 32];
++		rng.fill_bytes(&mut seed);
++		let p = Self::params_from_seed(seed, len);
++        Ok((p.clone(), p))
++    }
++
++	//T939: public-seed (NUMS) keys, identical on every run.
++    fn setup_tagged(
++        _rng: impl RngCore,
++        len: usize,
++        tag: &[u8],
++    ) -> Result<(Self::ProverParams, Self::VerifierParams), Error> {
++		let p = Self::params_from_seed(derive_seed(&[PED_DOMAIN, tag]), len);
+         Ok((p.clone(), p))
+     }
+ 
+@@ -79,6 +134,11 @@
+         Ok(params.h.mul(r) + C::msm_unchecked(&params.generators[..v.len()], v))
+     }
+ 
++	// added for retrieving the key for qa-nizk
++	fn pkey_in_affine(pkey: &Self::ProverParams, size: usize) -> Vec<C::Affine>{
++        pkey.generators[0..size].to_vec()
++	}
++
+     fn prove(
+         params: &Self::ProverParams,
+         transcript: &mut impl Transcript<C::ScalarField>,
+@@ -215,8 +275,294 @@
+     }
+ }
+ 
++//ALL_T1011 P2(b): FixedBasePedersenGadget checks a Pedersen commitment
++//sum_i v_i G_i whose bases G_i are CONSTANTS (the public Pedersen key). It
++//gives the same point as PedersenGadget::commit with H = false (no blinding)
++//at about 545 constraints per 256-bit scalar instead of 1,574.
++//
++//Idea. Read each scalar v two bits at a time (a digit d in 0..3) and add one
++//precomputed constant point per digit, chosen by a 2-bit table lookup. A
++//constant table costs 1 constraint per lookup (the product b0 b1) and one
++//cheap affine addition costs 3, so 4 constraints per 2 bits. The old gadget
++//spends 5 constraints per single bit.
++//
++//The cheap addition A + T is wrong when A = T or A = -T, and cannot add the
++//point at infinity. To rule both out for ANY bits, window w adds
++//(d + 2) 4^w G instead of d 4^w G. Then every added point is nonzero, and the
++//running sum s G is always smaller than the next term t G as an integer:
++//s <= (5/3) 4^w < 2 4^w <= t, and s + t < q. So A = +-T never happens. The
++//extra 2 4^w G per window is a known constant c G, subtracted once at the end.
++//
++//Concrete example, v = 45 = 0b10_11_01, 3 windows, digits d = 1, 3, 2
++//(45 = 1 + 3*4 + 2*16):
++//  window 0: table {2,3,4,5} G,     d = 1 -> acc = 3G
++//  window 1: table {8,12,16,20} G,  d = 3 -> acc = 3G + 20G = 23G  (3 < 20)
++//  window 2: table {32,48,64,80} G, d = 2 -> acc = 23G + 64G = 87G (23 < 64)
++//  offset c = 2 (1 + 4 + 16) = 42, and 87G - 42G = 45G.
++//
++//Ranges for the real 256-bit scalars:
++//  bits 0..251:   126 windows in the cheap chain (the bound s + t < q holds
++//                 up to window 125 for a 254-bit group order q)
++//  bits 252, 253: choose one of the constants {0, 1, 2, 3} 2^252 G and add it
++//                 with the complete (always correct) addition
++//  bits 254, 255: forced to 0, since inputs are canonical (v < q < 2^254)
++pub struct FixedBasePedersenGadget<C, GC>(PhantomData<(C, GC)>);
++
++const FB_LOW: usize = 252; // bits in the incomplete chain
++const FB_WIN: usize = FB_LOW / 2; // 2-bit windows
++const FB_TOP: usize = FB_LOW + 2; // = order bits, asserted in commit_pair
++
++impl<C, GC> FixedBasePedersenGadget<C, GC>
++where
++    C: CurveGroup,
++    C::BaseField: PrimeField,
++    GC: CurveVar<C, C::BaseField> + ToConstraintFieldGadget<C::BaseField>,
++{
++    /// Returns (sum_i v1_i G_i, sum_i v2_i G_i) for the bits of two vectors
++    /// that share the generators G_i (cmE and cmW of one CycleFold witness).
++    /// For each G_i it builds the constant table once and runs scalar_mul for
++    /// v1_i and v2_i. Every scalar adds its point to r1 or r2 and returns its
++    /// constant offset c G_i. The offsets are summed natively (o1, o2) and
++    /// subtracted once at the end, which costs one addition per vector.
++    /// Panics if there are fewer generators than values (no value may go
++    /// unchecked) or if the group order does not have 254 bits.
++    pub fn commit_pair(
++        cs: ConstraintSystemRef<C::BaseField>,
++        g: &[C::Affine],
++        v1: &[Vec<Boolean<C::BaseField>>],
++        v2: &[Vec<Boolean<C::BaseField>>],
++    ) -> Result<(GC, GC), SynthesisError> {
++        assert!(g.len() >= v1.len() && g.len() >= v2.len(), "fewer generators than values");
++        assert_eq!(<C::ScalarField as PrimeField>::MODULUS_BIT_SIZE as usize, FB_TOP, "group order bits");
++        let (mut r1, mut r2) = (GC::zero(), GC::zero());
++        let (mut o1, mut o2) = (C::zero(), C::zero());
++        for (i, gi) in g.iter().enumerate().take(v1.len().max(v2.len())) {
++            let tab = FixedBaseTable::<C, GC>::new(gi.into_group());
++            if let Some(bits) = v1.get(i) { o1 += Self::scalar_mul(cs.clone(), &tab, bits, &mut r1)?; }
++            if let Some(bits) = v2.get(i) { o2 += Self::scalar_mul(cs.clone(), &tab, bits, &mut r2)?; }
++        }
++        Ok((r1 - o1, r2 - o2))
++    }
++
++    /// Adds (v + c) G to res for one scalar v given by its little-endian bits,
++    /// and returns the constant c G. Steps:
++    /// 1. Force bits 254 and up to 0 (2 constraints).
++    /// 2. Cheap chain over bits 0..251: acc = T_0[d_0], then
++    ///    acc = acc + T_w[d_w] for w = 1..125 (4 constraints per window).
++    ///    acc ends as (L + c) G, L = bits 0..251 of v, c = sum 2 4^w.
++    /// 3. Turn acc (raw x, y) into a GC point p: allocate p as a witness and
++    ///    require its encoding [x, y, infinity] to equal [acc.x, acc.y, 0]
++    ///    (15 constraints), then res += p (complete addition, 12).
++    /// 4. Bits 252, 253: select d 2^252 G among 4 constants (3 constraints)
++    ///    and res += it (complete addition, 12, correct also for d = 0).
++    fn scalar_mul(
++        cs: ConstraintSystemRef<C::BaseField>,
++        tab: &FixedBaseTable<C, GC>,
++        bits: &[Boolean<C::BaseField>],
++        res: &mut GC,
++    ) -> Result<C, SynthesisError> {
++        for b in bits.iter().skip(FB_TOP) {
++            b.enforce_equal(&Boolean::FALSE)?;
++        }
++        let nw = (bits.len().min(FB_LOW) + 1) / 2;
++        if nw == 0 {
++            return Ok(C::zero());
++        }
++        let bit = |i: usize| if i < FB_LOW { bits.get(i).cloned().unwrap_or(Boolean::FALSE) } else { Boolean::FALSE };
++        let digits = (0..nw).map(|w| (bit(2 * w), bit(2 * w + 1))).collect::<Vec<_>>();
++        let mut acc = fixed_base_lookup::<C>(&tab.low[0], &digits[0].0, &digits[0].1)?;
++        for w in 1..nw {
++            let t = fixed_base_lookup::<C>(&tab.low[w], &digits[w].0, &digits[w].1)?;
++            acc = add_incomplete(&cs, &acc, &t)?;
++        }
++        // bind acc to a GC point through its encoding [x, y, inf] = [x, y, 0]
++        let p = GC::new_witness(cs.clone(), || {
++            let mut s = C::zero();
++            for (w, (b0, b1)) in digits.iter().enumerate() {
++                s += tab.low[w][b0.value()? as usize + 2 * b1.value()? as usize];
++            }
++            Ok(s)
++        })?;
++        let enc = p.to_constraint_field()?;
++        assert_eq!(enc.len(), 3, "short Weierstrass encoding [x, y, inf] expected");
++        cs.enforce_constraint(fp_lc(&enc[0]) - &acc.0, lc!() + Variable::One, lc!())?;
++        cs.enforce_constraint(fp_lc(&enc[1]) - &acc.1, lc!() + Variable::One, lc!())?;
++        enc[2].enforce_equal(&FpVar::zero())?;
++        *res += p;
++        if bits.len() > FB_LOW {
++            let q = &tab.high;
++            let lo = bit_at(bits, FB_LOW).select(&q[1], &q[0])?; // constants: free
++            let hi = bit_at(bits, FB_LOW).select(&q[3], &q[2])?;
++            *res += bit_at(bits, FB_LOW + 1).select(&hi, &lo)?;
++        }
++        Ok(tab.offs[nw - 1])
++    }
++}
++
++fn bit_at<F: PrimeField>(bits: &[Boolean<F>], i: usize) -> Boolean<F> {
++    bits.get(i).cloned().unwrap_or(Boolean::FALSE)
++}
++
++/// Native constant tables of one base G, computed outside the circuit.
++/// low[w][d] = (d + 2) 4^w G for the 126 windows, in affine form (the lookup
++/// needs x and y). offs[w] = sum_{i <= w} 2 4^i G is the offset after w + 1
++/// windows. high[d] = d 2^252 G for bits 252, 253, as circuit constants.
++/// new() walks p = 4^w G with two doublings per window and converts all 504
++/// points to affine with one batch inversion, so it does no per-point
++/// inversion and no subgroup check.
++struct FixedBaseTable<C: CurveGroup, GC> {
++    low: Vec<[C::Affine; 4]>, // low[w][d] = (d + 2) 4^w G
++    offs: Vec<C>,             // offs[w] = sum_{i <= w} 2 4^i G
++    high: [GC; 4],            // d 2^252 G as circuit constants
++}
++
++impl<C: CurveGroup, GC: CurveVar<C, C::BaseField>> FixedBaseTable<C, GC>
++where
++    C::BaseField: PrimeField,
++{
++    fn new(base: C) -> Self {
++        let mut pts = Vec::with_capacity(4 * FB_WIN);
++        let mut offs = Vec::with_capacity(FB_WIN);
++        let (mut p, mut off) = (base, C::zero()); // p = 4^w G
++        for _ in 0..FB_WIN {
++            let two = p.double();
++            let four = two.double();
++            pts.extend([two, two + p, four, four + p]);
++            off += two;
++            offs.push(off);
++            p = four;
++        }
++        let aff = C::normalize_batch(&pts); // one inversion per base
++        let low = aff.chunks(4).map(|c| [c[0], c[1], c[2], c[3]]).collect();
++        let h = p; // 4^126 G = 2^252 G
++        let high = [C::zero(), h, h.double(), h.double() + h].map(GC::constant);
++        Self { low, offs, high }
++    }
++}
++
++/// A point (x, y) whose coordinates are linear combinations of circuit
++/// variables, plus their values (None in setup mode). Using linear
++/// combinations directly, instead of FpVar arithmetic, creates no symbolic
++/// variables, which keeps the prover memory small.
++type LcPoint<F> = (LinearCombination<F>, LinearCombination<F>, Option<(F, F)>);
++
++/// The linear combination of an FpVar (a constant or one variable).
++fn fp_lc<F: PrimeField>(v: &FpVar<F>) -> LinearCombination<F> {
++    match v {
++        FpVar::Constant(c) => lc!() + (*c, Variable::One),
++        FpVar::Var(a) => lc!() + a.variable,
++    }
++}
++
++/// Table lookup of the point t[d], d = b0 + 2 b1, for 4 constant points.
++/// Each coordinate is the unique polynomial in the bits that hits the 4
++/// table values:
++///   x = x0 + (x1 - x0) b0 + (x2 - x0) b1 + (x3 - x2 - x1 + x0) b0 b1
++/// (same for y). Example: b0 = 1, b1 = 1 gives x0 + x1 - x0 + x2 - x0
++/// + x3 - x2 - x1 + x0 = x3. Only b0 b1 needs a constraint (1 total,
++/// shared by x and y). The rest is a linear combination with constant
++/// coefficients.
++fn fixed_base_lookup<C: CurveGroup>(
++    t: &[C::Affine; 4],
++    b0: &Boolean<C::BaseField>,
++    b1: &Boolean<C::BaseField>,
++) -> Result<LcPoint<C::BaseField>, SynthesisError>
++where
++    C::BaseField: PrimeField,
++{
++    let p = b0.and(b1)?;
++    let c = |k: usize| {
++        let (x, y) = t[k].xy().expect("nonzero table point");
++        [*x, *y]
++    };
++    let (t0, t1, t2, t3) = (c(0), c(1), c(2), c(3));
++    let coord = |j: usize| {
++        b0.lc() * (t1[j] - t0[j]) + &(b1.lc() * (t2[j] - t0[j]))
++            + &(p.lc() * (t3[j] - t2[j] - t1[j] + t0[j])) + (t0[j], Variable::One)
++    };
++    let val = b0.value().and_then(|a| Ok(c(a as usize + 2 * b1.value()? as usize))).ok();
++    Ok((coord(0), coord(1), val.map(|v| (v[0], v[1]))))
++}
++
++/// Cheap affine addition c = a + b, valid only when a != +-b and neither
++/// is the point at infinity (the window offsets guarantee this). With the
++/// slope lam = (y2 - y1) / (x2 - x1) it enforces 3 constraints:
++///   lam (x2 - x1) = y2 - y1
++///   lam lam       = x1 + x2 + x3       (x3 = lam^2 - x1 - x2)
++///   lam (x1 - x3) = y1 + y3            (y3 = lam (x1 - x3) - y1)
++/// Each constraint fixes one new variable uniquely because x2 - x1 != 0.
++/// x3 and y3 are new variables, so the chain of 125 additions keeps every
++/// linear combination short.
++fn add_incomplete<F: PrimeField>(
++    cs: &ConstraintSystemRef<F>,
++    a: &LcPoint<F>,
++    b: &LcPoint<F>,
++) -> Result<LcPoint<F>, SynthesisError> {
++    let (x1, y1, va) = a;
++    let (x2, y2, vb) = b;
++    let v = match (va, vb) {
++        (Some((x1, y1)), Some((x2, y2))) => {
++            let lam = (*y2 - y1) * (*x2 - x1).inverse().ok_or(SynthesisError::Unsatisfiable)?;
++            let x3 = lam.square() - x1 - x2;
++            Some((lam, x3, lam * (*x1 - x3) - y1))
++        }
++        _ => None,
++    };
++    let get = |k: usize| move || v.map(|t| [t.0, t.1, t.2][k]).ok_or(SynthesisError::AssignmentMissing);
++    let lam = cs.new_witness_variable(get(0))?;
++    let x3 = cs.new_witness_variable(get(1))?;
++    let y3 = cs.new_witness_variable(get(2))?;
++    cs.enforce_constraint(lc!() + lam, x2.clone() - x1, y2.clone() - y1)?;
++    cs.enforce_constraint(lc!() + lam, lc!() + lam, x1.clone() + x2 + x3)?;
++    cs.enforce_constraint(lc!() + lam, x1.clone() - x3, y1.clone() + y3)?;
++    Ok((lc!() + x3, lc!() + y3, v.map(|t| (t.1, t.2))))
++}
++
+ #[cfg(test)]
+ mod tests {
++
++    //ALL_T1011: FixedBasePedersenGadget equals the native MSM (edge and random
++    //scalars, unequal lengths), setup and prove give the same constraint
++    //count, and a set bit 254 (non-canonical input) is rejected.
++    #[test]
++    fn test_fixed_base_pedersen() {
++        use super::FixedBasePedersenGadget;
++        use crate::folding::circuits::nonnative::uint::NonNativeUintVar;
++        use ark_bn254::{Fq, Fr};
++        use ark_ec::{CurveGroup, VariableBaseMSM};
++        use ark_ff::Field;
++        use ark_grumpkin::{constraints::GVar, Affine, Projective};
++        use ark_r1cs_std::{alloc::{AllocVar, AllocationMode}, boolean::Boolean, R1CSVar};
++        use ark_relations::r1cs::{ConstraintSystem, ConstraintSystemRef, SynthesisMode};
++        use ark_std::{One, UniformRand, Zero};
++
++        let mut rng = ark_std::test_rng();
++        let p252 = Fq::from(2u64).pow([252u64]);
++        let mut v1 = vec![Fq::zero(), Fq::one(), -Fq::one(), p252 - Fq::one(), p252, p252 * Fq::from(3u64)];
++        v1.extend((0..10).map(|_| Fq::rand(&mut rng)));
++        let v2 = v1[..3].to_vec();
++        let g: Vec<Affine> = (0..v1.len()).map(|_| Projective::rand(&mut rng).into_affine()).collect();
++        let build = |mode: Option<SynthesisMode>, bit254: bool| {
++            let cs: ConstraintSystemRef<Fr> = ConstraintSystem::new_ref();
++            if let Some(m) = mode { cs.set_mode(m); }
++            let bits = |v: &[Fq]| v.iter().map(|x| NonNativeUintVar::<Fr>::new_variable_with_bits(
++                cs.clone(), || Ok(*x), AllocationMode::Witness).unwrap().1).collect::<Vec<_>>();
++            let (mut b1, b2) = (bits(&v1), bits(&v2));
++            if bit254 { b1[1][254] = Boolean::new_witness(cs.clone(), || Ok(true)).unwrap(); }
++            let (r1, r2) = FixedBasePedersenGadget::<Projective, GVar>::commit_pair(cs.clone(), &g, &b1, &b2).unwrap();
++            let vals = r1.value().ok().zip(r2.value().ok());
++            (cs, vals)
++        };
++        let (cs, vals) = build(None, false);
++        assert!(cs.is_satisfied().unwrap());
++        let (r1, r2) = vals.unwrap();
++        assert_eq!(r1, Projective::msm(&g, &v1).unwrap());
++        assert_eq!(r2, Projective::msm(&g[..3], &v2).unwrap());
++        let (cs_setup, _) = build(Some(SynthesisMode::Setup), false);
++        assert_eq!(cs_setup.num_constraints(), cs.num_constraints());
++        let (cs_bad, _) = build(None, true);
++        assert!(!cs_bad.is_satisfied().unwrap());
++    }
+     use ark_crypto_primitives::sponge::{poseidon::PoseidonSponge, CryptographicSponge};
+     use ark_ff::{BigInteger, PrimeField};
+     use ark_pallas::{constraints::GVar, Fq, Fr, Projective};
+@@ -226,6 +572,30 @@
+     use super::*;
+     use crate::transcript::poseidon::poseidon_canonical_config;
+ 
++    /// trim_pp(key, |v|) commits identically to the full key, its
++    /// generators length is exactly the requested prefix, and an
++    /// under-trimmed key fails LOUD (PedersenParamsLen).
++    #[test]
++    fn test_pedersen_trim_pp() {
++        let mut rng = ark_std::test_rng();
++        let (pp, _vp) =
++            Pedersen::<Projective>::setup(&mut rng, 1000).unwrap();
++        let v: Vec<Fr> = (0..100).map(|_| Fr::rand(&mut rng))
++            .collect();
++        let zero = Fr::from(0u64);
++        let full = Pedersen::<Projective>::commit(&pp, &v, &zero)
++            .unwrap();
++        let trimmed = Pedersen::<Projective>::trim_pp(&pp, 100);
++        assert_eq!(trimmed.generators.len(), 100);
++        let cut = Pedersen::<Projective>::commit(&trimmed, &v, &zero)
++            .unwrap();
++        assert_eq!(full, cut, "trimmed key changed the commitment");
++        let short = Pedersen::<Projective>::trim_pp(&pp, 50);
++        let res = Pedersen::<Projective>::commit(&short, &v, &zero);
++        assert!(matches!(res, Err(Error::PedersenParamsLen(50, 100))),
++            "under-trim must fail loud");
++    }
++
+     #[test]
+     fn test_pedersen() {
+         test_pedersen_opt::<false>();
+@@ -306,4 +676,138 @@
+             PedersenGadget::<Projective, GVar, hiding>::commit(hVar, gVar, vVar, rVar).unwrap();
+         cmVar.enforce_equal(&expected_cmVar).unwrap();
+     }
++
++    /// T939 T-1 predicate: no identity, pairwise distinct, and no
++    /// doubling chain g[k+1] = 2 g[k] (the old b_fast layout).
++    fn check_key_independent<C: CurveGroup>(g: &[C::Affine]) {
++        use std::collections::HashSet;
++        assert!(g.iter().all(|x| !x.is_zero()), "identity generator");
++        let set: HashSet<C::Affine> = g.iter().cloned().collect();
++        assert_eq!(set.len(), g.len(), "repeated generator");
++        for k in 0..g.len() - 1 {
++            assert_ne!(g[k + 1], (g[k] + g[k]).into_affine(),
++                "doubling chain at {}", k);
++        }
++    }
++
++    /// T939 T-1: keys from `setup` are independent on both curves.
++    #[test]
++    fn test_t939_key_independent() {
++        let mut rng = ark_std::test_rng();
++        let (pp, _) = Pedersen::<ark_bn254::G1Projective>::setup(
++            &mut rng, 3000).unwrap();
++        assert_eq!(pp.generators.len(), 4096);
++        check_key_independent::<ark_bn254::G1Projective>(&pp.generators);
++        let (pp, _) = Pedersen::<ark_grumpkin::Projective>::setup(
++            &mut rng, 100).unwrap();
++        check_key_independent::<ark_grumpkin::Projective>(&pp.generators);
++    }
++
++    /// T939 T-2: the b_fast collisions are gone: e_0 commits to a
++    /// non-identity point and v, v + 2e_k - e_{k+1} commit differently.
++    #[test]
++    fn test_t939_no_collision() {
++        type G = ark_bn254::G1Projective;
++        type F = ark_bn254::Fr;
++        let mut rng = ark_std::test_rng();
++        let (pp, _) = Pedersen::<G>::setup(&mut rng, 512).unwrap();
++        let zero = F::from(0u64);
++        let mut e0 = vec![zero; 512];
++        e0[0] = F::from(1u64);
++        let cm = Pedersen::<G>::commit(&pp, &e0, &zero).unwrap();
++        assert!(!cm.is_zero(), "segment-0 generator is the identity");
++        let v: Vec<F> = (0..512).map(|_| F::rand(&mut rng)).collect();
++        let mut w = v.clone();
++        w[200] += F::from(2u64);
++        w[201] -= F::from(1u64);
++        assert_ne!(Pedersen::<G>::commit(&pp, &v, &zero).unwrap(),
++            Pedersen::<G>::commit(&pp, &w, &zero).unwrap(),
++            "v and v + 2e_k - e_(k+1) collide");
++    }
++    fn hex<T: CanonicalSerialize>(x: &T) -> String {
++        let mut b = Vec::new();
++        x.serialize_compressed(&mut b).unwrap();
++        b.iter().map(|y| format!("{:02x}", y)).collect()
++    }
++
++    /// T939 known-answer test. K4 bakes pp_hash (which hashes these keys)
++    /// into the decider, so any change of the NUMS derivation (domain,
++    /// chunking, rand_chacha stream, ark sampling) must fail here first.
++    /// Probes cover chunk 0, the chunk boundary and h on both curves.
++    #[test]
++    fn test_t939_nums_kat() {
++        const IDX: [usize; 5] = [0, 1, (1 << 14) - 1, 1 << 14, (1 << 14) + 1];
++        let len = (1 << 14) + 2;
++        let (a, _) = Pedersen::<ark_bn254::G1Projective>::setup_tagged(
++            ark_std::test_rng(), len, b"s1/c0/cs1").unwrap();
++        let bn = [
++            "ca7b5a2e8f63ba58a4bb77dcf9b7a182ee0f63f0123a3d707749521e1534efaf",
++            "b74494d1d00af526ffff397357819645bd686eb8d9ab066453ed223210bdf917",
++            "47ff904a8110096cde8a529c09819c22718a7e742b6cbb682dac9fa7af38b4a3",
++            "8fcb1204607f81138b288fa11cc71d8293e87ecad041044a1b3041c34981a78d",
++            "8d08d620fc999dc313df12c4bf8c1eff59d8f76c699623cfbb073592dddf898a",
++        ];
++        for (k, want) in IDX.iter().zip(bn.iter()) {
++            assert_eq!(hex(&a.generators[*k]), *want, "bn254 g[{}]", k);
++        }
++        assert_eq!(hex(&a.h.into_affine()),
++            "a1c455c2f73c89b35c683bfd96ab8046200698fab1d207c62c0b598e6dba5bac");
++        let (b, _) = Pedersen::<ark_grumpkin::Projective>::setup_tagged(
++            ark_std::test_rng(), len, b"s1/cf").unwrap();
++        let gk = [
++            "d523277069b2bd25aceca6a82e2929ef4ef4c01216025b059b0cd9aca19d092c",
++            "5b202a87923bea53f4c39958a402676ef09c048e2af1fa026e04174077a7fb0b",
++            "7d7571a4ebd36c5e9367a66f4a456a0f53dbba759c9927ccb9e84250263a7297",
++            "7b856d7e6f97fb7cfc29f0291137895856477471f01d80cbb6b96dc0ed055096",
++            "194adaa78ac816979f0aa9a836ab6b6e913c11356da3e550153daff7abc40b04",
++        ];
++        for (k, want) in IDX.iter().zip(gk.iter()) {
++            assert_eq!(hex(&b.generators[*k]), *want, "grumpkin g[{}]", k);
++        }
++        assert_eq!(hex(&b.h.into_affine()),
++            "86f34bc85f894d78a9a066139532a2e078f935efbf6590473ea4c9339a0ea98a");
++    }
++
++    /// T939 T-3 (key level): setup_tagged ignores the rng, is stable
++    /// under length change (prefix), separates tags, and its keys pass
++    /// the T-1 predicate.
++    #[test]
++    fn test_t939_tagged_keys() {
++        type G = ark_bn254::G1Projective;
++        let mut r1 = ark_std::test_rng();
++        let mut r2 = rand::rngs::OsRng;
++        let (a, _) = Pedersen::<G>::setup_tagged(&mut r1, 40000, b"s1/cf").unwrap();
++        let (b, _) = Pedersen::<G>::setup_tagged(&mut r2, 40000, b"s1/cf").unwrap();
++        assert_eq!(a, b, "tagged key depends on the rng");
++        let (c, _) = Pedersen::<G>::setup_tagged(&mut r1, 100, b"s1/cf").unwrap();
++        assert_eq!(c.generators[..], a.generators[..128], "not prefix-stable");
++        assert_eq!(c.h, a.h);
++        let (d, _) = Pedersen::<G>::setup_tagged(&mut r1, 40000, b"s2/cf").unwrap();
++        assert!(a.generators.iter().zip(d.generators.iter()).all(|(x, y)| x != y),
++            "s1/cf and s2/cf share a generator");
++        let (e, _) = Pedersen::<G>::setup_tagged(&mut r1, 40000, b"s1/cp").unwrap();
++        assert_ne!(a.generators[0], e.generators[0], "cf and cp keys equal");
++        check_key_independent::<G>(&a.generators);
++    }
++
++    /// T939 T-7 (R7): wall time of the production key path
++    /// (setup_tagged, BN254 G1) at 2^k for each k in PED_BENCH_LOGS
++    /// (comma list, default "25,26" = one Stage-1 job).
++    #[test]
++    #[ignore]
++    fn test_t939_setup_timing() {
++        type G = ark_bn254::G1Projective;
++        let logs = std::env::var("PED_BENCH_LOGS").unwrap_or("25,26".into());
++        let mut total = 0f64;
++        for k in logs.split(',').map(|s| s.trim().parse::<u32>().unwrap()) {
++            let t = std::time::Instant::now();
++            let (p, _) = Pedersen::<G>::setup_tagged(
++                ark_std::test_rng(), 1usize << k, b"t7").unwrap();
++            let s = t.elapsed().as_secs_f64();
++            total += s;
++            println!("T939 T-7: setup 2^{} = {} pts, {:.2} s, threads {}",
++                k, p.generators.len(), s, rayon::current_num_threads());
++        }
++        println!("T939 T-7: total {:.2} s", total);
++    }
+ }
+--- a/folding-schemes/src/folding/circuits/cyclefold.rs
++++ b/folding-schemes/src/folding/circuits/cyclefold.rs
+@@ -43,6 +43,7 @@
+ pub struct CycleFoldCommittedInstanceVar<C: CurveGroup, GC: CurveVar<C, CF2<C>>>
+ where
+     for<'a> &'a GC: GroupOpsBounds<'a, C, GC>,
++	CF2<C>: PrimeField,
+ {
+     pub cmE: GC,
+     pub u: NonNativeUintVar<CF2<C>>,
+@@ -386,7 +387,7 @@
+ pub fn fold_cyclefold_circuit<C1, GC1, C2, GC2, FC, CS1, CS2, const H: bool>(
+     _n_points: usize,
+     transcript: &mut impl Transcript<C1::ScalarField>,
+-    cf_r1cs: R1CS<C2::ScalarField>,
++    cf_r1cs: &R1CS<C2::ScalarField>,
+     cf_cs_params: CS2::ProverParams,
+     pp_hash: C1::ScalarField,      // public params hash
+     cf_W_i: Witness<C2>,           // witness of the running instance
+--- a/folding-schemes/src/folding/circuits/mod.rs
++++ b/folding-schemes/src/folding/circuits/mod.rs
+@@ -1,6 +1,6 @@
+ /// Circuits and gadgets shared across the different folding schemes.
+ use ark_ec::{AffineRepr, CurveGroup};
+-use ark_ff::Field;
++use ark_ff::{Field};
+ 
+ pub mod cyclefold;
+ pub mod nonnative;
+@@ -13,4 +13,11 @@
+ /// CF2 represents the ConstraintField used for the CycleFold circuit which is over E2::Fr=E1::Fq,
+ /// where E2 is the auxiliary curve (from [CycleFold](https://eprint.iacr.org/2023/1192.pdf)
+ /// approach) where we check the folding of the commitments (elliptic curve points).
+-pub type CF2<C> = <<C as CurveGroup>::BaseField as Field>::BasePrimeField;
++
++// OLD DEFINITION
++//pub type CF2<C> = <<C as CurveGroup>::BaseField as Field>::BasePrimeField;
++// NEW DEFINITION (as CF2 always applied to bn254 or grumpkin curve)
++// its BaseField is its own BasePrimeField, simplify it for
++// usig bn254 PairingVar.
++pub type CF2<C> = <C as CurveGroup>::BaseField;
++pub type CF3<C> = <<C as CurveGroup>::BaseField as Field>::BasePrimeField;
+--- a/folding-schemes/src/folding/circuits/nonnative/affine.rs
++++ b/folding-schemes/src/folding/circuits/nonnative/affine.rs
+@@ -7,6 +7,7 @@
+ use ark_relations::r1cs::{Namespace, SynthesisError};
+ use ark_std::Zero;
+ use core::borrow::Borrow;
++use crate::folding::foldpot::from_field::AffineFromField;
+ 
+ use crate::transcript::{AbsorbNonNative, AbsorbNonNativeGadget};
+ 
+@@ -57,7 +58,7 @@
+ 
+ /// The out-circuit counterpart of `NonNativeAffineVar::to_constraint_field`
+ #[allow(clippy::type_complexity)]
+-fn nonnative_affine_to_field_elements<C: CurveGroup>(
++pub fn nonnative_affine_to_field_elements<C: CurveGroup>(
+     p: C,
+ ) -> (Vec<C::ScalarField>, Vec<C::ScalarField>) {
+     let affine = p.into_affine();
+@@ -68,6 +69,19 @@
+     let y = nonnative_field_to_field_elements(y);
+     (x, y)
+ }
++impl<C: CurveGroup> NonNativeAffineVar<C> 
++where
++	 C::Affine: AffineFromField<C::BaseField>,
++	 <C as ark_ec::CurveGroup>::BaseField: From <num_bigint::BigUint>
++{
++	pub fn value(&self)->C{
++		use ark_r1cs_std::R1CSVar;
++		let x: C::BaseField = self.x.value().unwrap().into();
++		let y: C::BaseField  = self.y.value().unwrap().into();
++		let pt = C::Affine::from_fields(x,y);
++		pt.into()
++	}
++}
+ 
+ impl<C: CurveGroup> NonNativeAffineVar<C> {
+     // Extracts a list of field elements of type `C::ScalarField` from the public input
+@@ -83,6 +97,7 @@
+         let y = NonNativeUintVar::inputize(*y);
+         Ok((x, y))
+     }
++
+ }
+ 
+ impl<C: CurveGroup> AbsorbNonNative<C::ScalarField> for C {
+--- a/folding-schemes/src/folding/circuits/nonnative/uint.rs
++++ b/folding-schemes/src/folding/circuits/nonnative/uint.rs
+@@ -167,7 +167,7 @@
+ 
+ /// `NonNativeUintVar` represents a non-native unsigned integer (BigUint) in the
+ /// circuit.
+-/// We apply [xJsnark](https://akosba.github.io/papers/xjsnark.pdf)'s techniques
++/// We apply [xJsnark](<https://akosba.github.io/papers/xjsnark.pdf>)'s techniques
+ /// for efficient operations on `NonNativeUintVar`.
+ /// Note that `NonNativeUintVar` is different from arkworks' `NonNativeFieldVar`
+ /// in that the latter runs the expensive `reduce` (`align` + `modulo` in our
+@@ -199,9 +199,22 @@
+         // optimal value based on the modulus size
+         55
+     }
++
++    /// ALL_T1016: constant x in 55-bit limbs, each limb bound equal to its value
++    /// (one zero limb for x = 0). The bound is computed from the KNOWN CONSTANT
++    /// itself, not from any witness. An exact bound is sound for a constant: the
++    /// value is fixed at synthesis and no prover can change it. Tighter bounds
++    /// shrink every product and sum built from it, hence the congruence cost.
++    pub fn constant_exact(x: &BigUint) -> Self {
++        let w = Self::bits_per_limb();
++        let mask = (BigUint::one() << w) - 1u32;
++        Self((0..(x.bits() as usize).div_ceil(w).max(1))
++            .map(|k| LimbVar::constant(F::from((x >> (w * k)) & &mask)))
++            .collect())
++    }
+ }
+ 
+-struct BoundedBigUint(BigUint, usize);
++pub struct BoundedBigUint(pub BigUint, pub usize);
+ 
+ impl<F: PrimeField> AllocVar<BoundedBigUint, F> for NonNativeUintVar<F> {
+     fn new_variable<T: Borrow<BoundedBigUint>>(
+@@ -238,24 +251,37 @@
+         f: impl FnOnce() -> Result<T, SynthesisError>,
+         mode: AllocationMode,
+     ) -> Result<Self, SynthesisError> {
++        Self::new_variable_with_bits(cs, || f().map(|v| *v.borrow()), mode).map(|(x, _)| x)
++    }
++}
++
++impl<F: PrimeField> NonNativeUintVar<F> {
++    //ALL_T1011 P2(a): allocate as AllocVar does and also return the range-check
++    //bits (little endian, same as to_bits_le), so callers need not split again.
++    pub fn new_variable_with_bits<G: Field>(
++        cs: impl Into<Namespace<F>>,
++        f: impl FnOnce() -> Result<G, SynthesisError>,
++        mode: AllocationMode,
++    ) -> Result<(Self, Vec<Boolean<F>>), SynthesisError> {
+         let cs = cs.into().cs();
+         let v = f()?;
+         assert_eq!(G::extension_degree(), 1);
+-        let v = v.borrow().to_base_prime_field_elements().next().unwrap();
++        let v = v.to_base_prime_field_elements().next().unwrap();
+ 
+         let mut limbs = vec![];
++        let mut bits = vec![];
+ 
+         for chunk in v.into_bigint().to_bits_le().chunks(Self::bits_per_limb()) {
+             let limb = F::from_bigint(F::BigInt::from_bits_le(chunk)).unwrap();
+             let limb = FpVar::new_variable(cs.clone(), || Ok(limb), mode)?;
+-            Self::enforce_bit_length(&limb, chunk.len())?;
++            bits.extend(Self::enforce_bit_length(&limb, chunk.len())?);
+             limbs.push(LimbVar {
+                 v: limb,
+                 ub: (BigUint::one() << chunk.len()) - BigUint::one(),
+             });
+         }
+ 
+-        Ok(Self(limbs))
++        Ok((Self(limbs), bits))
+     }
+ }
+ 
+@@ -295,7 +321,7 @@
+ impl<F: PrimeField> NonNativeUintVar<F> {
+     /// Enforce `self` to be less than `other`, where `self` and `other` should
+     /// be aligned.
+-    /// Adapted from https://github.com/akosba/jsnark/blob/0955389d0aae986ceb25affc72edf37a59109250/JsnarkCircuitBuilder/src/circuit/auxiliary/LongElement.java#L801-L872
++    /// Adapted from <https://github.com/akosba/jsnark/blob/0955389d0aae986ceb25affc72edf37a59109250/JsnarkCircuitBuilder/src/circuit/auxiliary/LongElement.java#L801-L872>
+     pub fn enforce_lt(&self, other: &Self) -> Result<(), SynthesisError> {
+         let len = max(self.0.len(), other.0.len());
+         let zero = LimbVar::zero();
+@@ -373,12 +399,38 @@
+         Ok(())
+     }
+ 
++    /// ALL_T1016: bit length allowed for the carry out of a group of width step.
++    /// A group x - y + c_in is a multiple of 2^step and c_out is that value over
++    /// 2^step, so |c_out| <= (max(ub_x, ub_y) + |c_in|) / 2^step. The range check
++    /// uses bits(max ub) - step bits, the same width as upstream Sonobe. It ignores
++    /// c_in, which only matters for completeness (an honest group whose bound is
++    /// within |c_in| of 2^bits(max ub)), never for soundness.
++    fn carry_bits(x: &LimbVar<F>, y: &LimbVar<F>, step: usize) -> usize {
++        (max(&x.ub, &y.ub).bits() as usize).saturating_sub(step)
++    }
++
++    /// ALL_T1016: true if x - y + c_prev = 2^step c in F forces it over the
++    /// integers: M + 2^bits(M) + 2^prev < |F|, M the larger group bound.
++    /// Why (break B2): the circuit only proves the group equation modulo the native
++    /// field order |F|. The carry range checks give |2^step c| < 2^bits(M) and
++    /// |c_prev| < 2^prev, so |x - y + c_prev - 2^step c| < M + 2^prev + 2^bits(M).
++    /// If this is below |F|, the only multiple of |F| it can equal is 0, so the
++    /// field equation is also an integer equation (the condition is sufficient,
++    /// not necessary). With the tighter P8 bounds
++    /// the old grouping could add one limb too many, a group close to |F| whose
++    /// carry wraps, and an honest-looking but false integer equation would pass.
++    /// The grouping loop stops before that limb.
++    fn carry_lifts(x: &LimbVar<F>, y: &LimbVar<F>, prev: usize) -> bool {
++        let m = max(&x.ub, &y.ub);
++        m + (BigUint::one() << m.bits()) + (BigUint::one() << prev) < F::MODULUS.into()
++    }
++
+     /// Enforce `self` to be equal to `other`, where `self` and `other` are not
+     /// necessarily aligned.
+     ///
+-    /// Adapted from https://github.com/akosba/jsnark/blob/0955389d0aae986ceb25affc72edf37a59109250/JsnarkCircuitBuilder/src/circuit/auxiliary/LongElement.java#L562-L798
+-    /// Similar implementations can also be found in https://github.com/alex-ozdemir/bellman-bignat/blob/0585b9d90154603a244cba0ac80b9aafe1d57470/src/mp/bignat.rs#L566-L661
+-    /// and https://github.com/arkworks-rs/r1cs-std/blob/4020fbc22625621baa8125ede87abaeac3c1ca26/src/fields/emulated_fp/reduce.rs#L201-L323
++    /// Adapted from <https://github.com/akosba/jsnark/blob/0955389d0aae986ceb25affc72edf37a59109250/JsnarkCircuitBuilder/src/circuit/auxiliary/LongElement.java#L562-L798>
++    /// Similar implementations can also be found in <https://github.com/alex-ozdemir/bellman-bignat/blob/0585b9d90154603a244cba0ac80b9aafe1d57470/src/mp/bignat.rs#L566-L661>
++    /// and <https://github.com/arkworks-rs/r1cs-std/blob/4020fbc22625621baa8125ede87abaeac3c1ca26/src/fields/emulated_fp/reduce.rs#L201-L323>
+     pub fn enforce_equal_unaligned(&self, other: &Self) -> Result<(), SynthesisError> {
+         let len = min(self.0.len(), other.0.len());
+ 
+@@ -405,6 +457,11 @@
+             // `y_grouped` stores the grouped limbs of `other`.
+             let mut y_grouped = vec![];
+             let mut i = 0;
++            //ALL_T1016: bit length of the carry coming into the current group.
++            //The first group has no incoming carry. Each later group gets the
++            //carry_bits of the group before it, which is the same width that
++            //the carry range check below enforces.
++            let mut prev = 0;
+             while i < len {
+                 let mut j = i;
+                 // The current grouped limbs of `self` and `other`.
+@@ -420,7 +477,8 @@
+                         other.0[j].mul(&shift).and_then(|y| yy.add(&y)),
+                     ) {
+                         // Update the result if successful.
+-                        (Some(x), Some(y)) => (xx, yy) = (x, y),
++                        //ALL_T1016: and only while the carry still lifts (break B2)
++                        (Some(x), Some(y)) if Self::carry_lifts(&x, &y, prev) => (xx, yy) = (x, y),
+                         // Break the loop if the upper bound of the result exceeds
+                         // the maximum capacity.
+                         _ => break,
+@@ -428,7 +486,15 @@
+                     j += 1;
+                 }
+                 // Store the grouped limbs and their size.
++                //ALL_T1016: a group must hold at least one limb. That fails only
++                //if a single limb bound M is so large (about |F|/3 or more) that
++                //M + 2^bits(M) + 2^prev reaches |F|, so even its own carry could
++                //wrap. Synthesis then stops here instead of building an unsound
++                //check. The decider circuits (tested in setup and prove) never
++                //reach it, since their limb bounds are far smaller.
++                assert!(j > i, "ALL_T1016: limb bound too large for a sound carry");
+                 steps.push((j - i) * Self::bits_per_limb());
++                prev = Self::carry_bits(&xx, &yy, (j - i) * Self::bits_per_limb());
+                 x_grouped.push(xx);
+                 y_grouped.push(yy);
+                 // Start the next group
+@@ -478,12 +544,7 @@
+                 // Unlike the code mentioned above which add some offset to the
+                 // diff `x_i - y_i + c` to make it always positive, we directly
+                 // check if the absolute value of the diff is small.
+-                Self::enforce_abs_bit_length(
+-                    &c,
+-                    (max(&x[i].ub, &y[i].ub).bits() as usize)
+-                        .checked_sub(step)
+-                        .unwrap_or_default(),
+-                )?;
++                Self::enforce_abs_bit_length(&c, Self::carry_bits(&x[i], &y[i], step))?; //ALL_T1016
+             } else {
+                 // For the final carry, we need to ensure that it equals the
+                 // remaining limb `rest`.
+@@ -562,7 +623,7 @@
+         Ok(bits)
+     }
+ 
+-    fn enforce_abs_bit_length(
++    pub fn enforce_abs_bit_length(
+         x: &FpVar<F>,
+         length: usize,
+     ) -> Result<Vec<Boolean<F>>, SynthesisError> {
+@@ -770,7 +831,11 @@
+             AllocationMode::Witness
+         };
+         let m: BigUint = M::MODULUS.into();
+-        let bits = (max(self.ubound(), other.ubound()) / &m).bits() as usize;
++        let bits_raw = (max(self.ubound(), other.ubound()) / &m).bits() as usize;
++        // Round up to the next multiple of bits_per_limb to ensure topological stability
++        let bpl = Self::bits_per_limb();
++        let bits = ((bits_raw + bpl - 1) / bpl) * bpl;
++
+         // Provide the quotient `|x - y| / m` and a boolean indicating if `x > y`
+         // as hints.
+         let (q, is_ge) = {
+@@ -901,7 +966,7 @@
+                     .iter()
+                     .map(|(value, col_i)| value.0.len() + v[*col_i].0.len() - 1)
+                     .max()
+-                    .unwrap_or(0);
++                    .unwrap_or(1); //ALL_T1016: empty row = one zero limb, not an empty vector
+                 // This is a combination of `mul_no_align` and `add_no_align`
+                 // that results in more flattened `LinearCombination`s.
+                 // Consequently, `ConstraintSystem::inline_all_lcs` costs less
+@@ -1048,4 +1113,51 @@
+         assert!(cs.is_satisfied()?);
+         Ok(())
+     }
++
++    /// ALL_T1016: SAT of x == y (enforce_equal_unaligned), limbs as witnesses with these bounds.
++    fn equal_sat<F: PrimeField>(bounds: &[BigUint], x: &[BigUint], y: &[BigUint]) -> bool {
++        let cs = ConstraintSystem::<F>::new_ref();
++        let var = |v: &[BigUint]| NonNativeUintVar(v.iter().zip(bounds).map(|(v, ub)| LimbVar {
++            v: FpVar::new_witness(cs.clone(), || Ok(F::from(v.clone()))).unwrap(), ub: ub.clone() }).collect());
++        var(x).enforce_equal_unaligned(&var(y)).unwrap();
++        cs.is_satisfied().unwrap()
++    }
++
++    /// ALL_T1016: [bounds, x] of a break-B2 forgery over F, with y = 0 and
++    /// t = bits((|F| - 1) / 2). Bounds [2^55, B, 2^(t-110)], B the largest that
++    /// keeps limbs 0 and 1 in one old group (bits(M) = t). x = |F| over the
++    /// integers. Its old field carry out of limbs 0 and 1 is -(2^(t-110) - 1),
++    /// which limb 2 cancels.
++    fn b2_forgery<F: PrimeField>() -> [[BigUint; 3]; 2] {
++        let half: BigUint = F::MODULUS_MINUS_ONE_DIV_TWO.into();
++        let t = half.bits() as usize;
++        let p = |k: usize| BigUint::one() << k;
++        let m: BigUint = F::MODULUS.into();
++        let d = m - p(t) + p(110);
++        [[p(55), (&half - p(55) - 1u32) >> 55, p(t - 110)], [&d % p(55), &d >> 55, p(t - 110) - 1u32]]
++    }
++
++    /// ALL_T1016 T7: the carry cap, over Pallas and over BN254 (the decider's
++    /// field). The cap sits near 2^cap, the B2 forgery fails, and an honest pair
++    /// with the same bounds passes.
++    #[test]
++    fn test_t1016_carry_cap() {
++        fn check<F: PrimeField>(cap: usize) {
++            let p = |k: usize| BigUint::one() << k;
++            let lifts = |m: BigUint| NonNativeUintVar::<F>::carry_lifts(&LimbVar { v: FpVar::zero(), ub: m }, &LimbVar::zero(), 0);
++            assert!(lifts(p(cap) - 1u32) && !lifts(p(cap) + p(cap - 5)), "cap is not near 2^{}", cap);
++            let [bounds, forged] = b2_forgery::<F>();
++            assert!(forged.iter().zip(&bounds).all(|(v, ub)| v <= ub));
++            assert_eq!(&forged[0] + (&forged[1] << 55) + (&forged[2] << 110), F::MODULUS.into());
++            let rng = &mut test_rng();
++            let x = [rng.gen_biguint(54), rng.gen_biguint(bounds[1].bits() - 1), rng.gen_biguint(bounds[2].bits() - 2)];
++            let v = &x[0] + (&x[1] << 55) + (&x[2] << 110);
++            let mask = p(55) - 1u32;
++            assert!(equal_sat::<F>(&bounds, &x, &[&v & &mask, (&v >> 55) & &mask, &v >> 110]), "honest pair rejected");
++            let zero = BigUint::zero;
++            assert!(!equal_sat::<F>(&bounds, &forged, &[zero(), zero(), zero()]), "B2 forgery accepted");
++        }
++        check::<Fr>(253);
++        check::<ark_bn254::Fr>(252);
++    }
+ }
+--- a/folding-schemes/src/folding/hypernova/mod.rs
++++ b/folding-schemes/src/folding/hypernova/mod.rs
+@@ -367,6 +367,7 @@
+     fn preprocess(
+         mut rng: impl RngCore,
+         prep_param: &Self::PreprocessorParam,
++        _job_id: usize,
+     ) -> Result<(Self::ProverParam, Self::VerifierParam), Error> {
+         let (prep_param, mu, nu) = prep_param;
+         if *mu < 1 || *nu < 1 {
+--- a/folding-schemes/src/folding/hypernova/utils.rs
++++ b/folding-schemes/src/folding/hypernova/utils.rs
+@@ -51,11 +51,7 @@
+ 
+ /// Computes c from the step 5 in section 5 of HyperNova, adapted to multiple LCCCS & CCCS
+ /// instances:
+-/// $$
+-/// c = \sum_{i \in [\mu]} \left(\sum_{j \in [t]} \gamma^{i \cdot t + j} \cdot e_i \cdot \sigma_{i,j} \right)
+-/// + \sum_{k \in [\nu]} \gamma^{\mu \cdot t+k} \cdot e_k \cdot \left( \sum_{i=1}^q c_i \cdot \prod_{j \in S_i}
+-/// \theta_{k,j} \right)
+-/// $$
++/// `$$ c = \sum_{i \in [\mu]} \left(\sum_{j \in [t]} \gamma^{i \cdot t + j} \cdot e_i \cdot \sigma_{i,j} \right) + \sum_{k \in [\nu]} \gamma^{\mu \cdot t+k} \cdot e_k \cdot \left( \sum_{i=1}^q c_i \cdot \prod_{j \in S_i} \theta_{k,j} \right) $$`
+ pub fn compute_c<F: PrimeField>(
+     ccs: &CCS<F>,
+     st: &SigmasThetas<F>,
+--- a/folding-schemes/src/folding/mod.rs
++++ b/folding-schemes/src/folding/mod.rs
+@@ -1,4 +1,5 @@
+ pub mod circuits;
+-pub mod hypernova;
++//pub mod hypernova;
+ pub mod nova;
+-pub mod protogalaxy;
++//pub mod protogalaxy;
++pub mod foldpot;
+--- a/folding-schemes/src/folding/nova/decider_eth.rs
++++ b/folding-schemes/src/folding/nova/decider_eth.rs
+@@ -362,7 +362,7 @@
+         let z_0 = vec![Fr::from(3_u32)];
+ 
+         let prep_param = PreprocessorParam::new(poseidon_config, F_circuit);
+-        let nova_params = N::preprocess(&mut rng, &prep_param).unwrap();
++        let nova_params = N::preprocess(&mut rng, &prep_param, 0).unwrap();
+ 
+         let start = Instant::now();
+         let mut nova = N::init(&nova_params, F_circuit, z_0.clone()).unwrap();
+--- a/folding-schemes/src/folding/nova/decider_eth_circuit.rs
++++ b/folding-schemes/src/folding/nova/decider_eth_circuit.rs
+@@ -159,7 +159,9 @@
+ /// In-circuit representation of the Witness associated to the CommittedInstance, but with
+ /// non-native representation, since it is used to represent the CycleFold witness.
+ #[derive(Debug, Clone)]
+-pub struct CycleFoldWitnessVar<C: CurveGroup> {
++pub struct CycleFoldWitnessVar<C: CurveGroup> 
++where C::BaseField: PrimeField
++{
+     pub E: Vec<NonNativeUintVar<CF2<C>>>,
+     pub rE: NonNativeUintVar<CF2<C>>,
+     pub W: Vec<NonNativeUintVar<CF2<C>>>,
+@@ -257,6 +259,8 @@
+     CS2: CommitmentScheme<C2, H, ProverParams = PedersenParams<C2>>,
+     <C1 as Group>::ScalarField: Absorb,
+     <C1 as CurveGroup>::BaseField: PrimeField,
++	C1::BaseField: PrimeField,
++	C2::BaseField: PrimeField,
+ {
+     pub fn from_nova<FC: FCircuit<C1::ScalarField>>(
+         nova: Nova<C1, GC1, C2, GC2, FC, CS1, CS2, H>,
+@@ -797,13 +801,13 @@
+             Pedersen<Projective2>,
+             false,
+         >::new(poseidon_config, F_circuit);
+-        let nova_params = N::preprocess(&mut rng, &prep_param).unwrap();
++        let nova_params = N::preprocess(&mut rng, &prep_param, 0).unwrap();
+ 
+         // generate a Nova instance and do a step of it
+         let mut nova = N::init(&nova_params, F_circuit, z_0.clone()).unwrap();
+         nova.prove_step(&mut rng, vec![], None).unwrap();
+         let ivc_v = nova.clone();
+-        let (running_instance, incoming_instance, cyclefold_instance) = ivc_v.instances();
++        let (running_instance, incoming_instance, cyclefold_instance, _) = ivc_v.instances();
+         N::verify(
+             nova_params.1, // verifier_params
+             z_0,
+@@ -812,6 +816,7 @@
+             running_instance,
+             incoming_instance,
+             cyclefold_instance,
++			None
+         )
+         .unwrap();
+ 
+--- a/folding-schemes/src/folding/nova/mod.rs
++++ b/folding-schemes/src/folding/nova/mod.rs
+@@ -313,6 +313,8 @@
+     FC: FCircuit<C1::ScalarField>,
+     CS1: CommitmentScheme<C1, H>,
+     CS2: CommitmentScheme<C2, H>,
++	CF2<C1>: PrimeField,
++	CF2<C2>: PrimeField,
+ {
+     _gc1: PhantomData<GC1>,
+     _c2: PhantomData<C2>,
+@@ -375,6 +377,7 @@
+     fn preprocess(
+         mut rng: impl RngCore,
+         prep_param: &Self::PreprocessorParam,
++        _job_id: usize,
+     ) -> Result<(Self::ProverParam, Self::VerifierParam), Error> {
+         let (r1cs, cf_r1cs) =
+             get_r1cs::<C1, GC1, C2, GC2, FC>(&prep_param.poseidon_config, prep_param.F.clone())?;
+@@ -738,11 +741,13 @@
+         Self::RunningInstance,
+         Self::IncomingInstance,
+         Self::CFInstance,
++		Option<Self::CFInstance>,
+     ) {
+         (
+             (self.U_i.clone(), self.W_i.clone()),
+             (self.u_i.clone(), self.w_i.clone()),
+             (self.cf_U_i.clone(), self.cf_W_i.clone()),
++			None
+         )
+     }
+ 
+@@ -756,6 +761,7 @@
+         running_instance: Self::RunningInstance,
+         incoming_instance: Self::IncomingInstance,
+         cyclefold_instance: Self::CFInstance,
++        _cyclepair_instance: Option<Self::CFInstance>,
+     ) -> Result<(), Error> {
+         let sponge = PoseidonSponge::<C1::ScalarField>::new(&vp.poseidon_config);
+ 
+@@ -874,7 +880,7 @@
+         fold_cyclefold_circuit::<C1, GC1, C2, GC2, FC, CS1, CS2, H>(
+             NOVA_CF_N_POINTS,
+             transcript,
+-            self.cf_r1cs.clone(),
++            &self.cf_r1cs,
+             self.cf_cs_pp.clone(),
+             self.pp_hash,
+             cf_W_i,
+@@ -1013,7 +1019,7 @@
+             CS1,
+             CS2,
+             H,
+-        >::preprocess(&mut rng, &prep_param)
++        >::preprocess(&mut rng, &prep_param, 0)
+         .unwrap();
+ 
+         let z_0 = vec![Fr::from(3_u32)];
+@@ -1031,7 +1037,7 @@
+         }
+         assert_eq!(Fr::from(num_steps as u32), nova.i);
+ 
+-        let (running_instance, incoming_instance, cyclefold_instance) = nova.instances();
++        let (running_instance, incoming_instance, cyclefold_instance, _) = nova.instances();
+         Nova::<Projective, GVar, Projective2, GVar2, CubicFCircuit<Fr>, CS1, CS2, H>::verify(
+             nova_params.1, // Nova's verifier params
+             z_0,
+@@ -1040,6 +1046,7 @@
+             running_instance,
+             incoming_instance,
+             cyclefold_instance,
++			None
+         )
+         .unwrap();
+     }
+--- a/folding-schemes/src/folding/nova/serialize.rs
++++ b/folding-schemes/src/folding/nova/serialize.rs
+@@ -210,7 +210,7 @@
+             false,
+         >;
+         let prep_param = PreprocessorParam::new(poseidon_config.clone(), F_circuit);
+-        let nova_params = N::preprocess(&mut rng, &prep_param).unwrap();
++        let nova_params = N::preprocess(&mut rng, &prep_param, 0).unwrap();
+ 
+         let z_0 = vec![Fr::from(3_u32)];
+         let mut nova = N::init(&nova_params, F_circuit, z_0.clone()).unwrap();
+--- a/folding-schemes/src/frontend/mod.rs
++++ b/folding-schemes/src/frontend/mod.rs
+@@ -4,9 +4,6 @@
+ use ark_relations::r1cs::{ConstraintSystemRef, SynthesisError};
+ use ark_std::fmt::Debug;
+ 
+-pub mod circom;
+-pub mod noname;
+-
+ /// FCircuit defines the trait of the circuit of the F function, which is the one being folded (ie.
+ /// inside the agmented F' function).
+ /// The parameter z_i denotes the current state, and z_{i+1} denotes the next state after applying
+--- a/folding-schemes/src/lib.rs
++++ b/folding-schemes/src/lib.rs
+@@ -29,8 +29,8 @@
+     PolyCommitError(#[from] ark_poly_commit::Error),
+     #[error("crate::utils::espresso::virtual_polynomial::ArithErrors")]
+     ArithError(#[from] utils::espresso::virtual_polynomial::ArithErrors),
+-    #[error(transparent)]
+-    ProtoGalaxy(folding::protogalaxy::ProtoGalaxyError),
++    //#[error(transparent)]
++    //ProtoGalaxy(folding::protogalaxy::ProtoGalaxyError),
+     #[error("std::io::Error")]
+     IOError(#[from] std::io::Error),
+ 
+@@ -105,6 +105,10 @@
+     NoMultiInstances,
+     #[error("Missing 'other' instances, since this is a multi-instances folding scheme")]
+     MissingOtherInstances,
++	#[error("Capability error")]
++	CapErr(Vec<(String,usize)>),
++    #[error("Poison error: {0}")]
++    PoisonError(String)
+ }
+ 
+ /// FoldingScheme defines trait that is implemented by the diverse folding schemes. It is defined
+@@ -130,6 +134,7 @@
+     fn preprocess(
+         rng: impl RngCore,
+         prep_param: &Self::PreprocessorParam,
++		job_id: usize,
+     ) -> Result<(Self::ProverParam, Self::VerifierParam), Error>;
+ 
+     fn init(
+@@ -156,6 +161,7 @@
+         Self::RunningInstance,
+         Self::IncomingInstance,
+         Self::CFInstance,
++		Option<Self::CFInstance>,
+     );
+ 
+     fn verify(
+@@ -167,6 +173,7 @@
+         running_instance: Self::RunningInstance,
+         incoming_instance: Self::IncomingInstance,
+         cyclefold_instance: Self::CFInstance,
++        cyclepair_instance: Option<Self::CFInstance>,
+     ) -> Result<(), Error>;
+ }
+ 
+--- a/folding-schemes/src/utils/vec.rs
++++ b/folding-schemes/src/utils/vec.rs
+@@ -1,10 +1,8 @@
+ use ark_ff::PrimeField;
+-use ark_poly::{
+-    univariate::DensePolynomial, EvaluationDomain, Evaluations, GeneralEvaluationDomain,
+-};
++use ark_poly::{univariate::DensePolynomial,DenseUVPolynomial};
+ pub use ark_relations::r1cs::Matrix as R1CSMatrix;
+ use ark_serialize::{CanonicalDeserialize, CanonicalSerialize};
+-use ark_std::cfg_iter;
++//use ark_std::cfg_iter;
+ use ark_std::rand::Rng;
+ use rayon::iter::{IndexedParallelIterator, IntoParallelRefIterator, ParallelIterator};
+ 
+@@ -75,7 +73,9 @@
+             b.len(),
+         ));
+     }
+-    Ok(a.iter().zip(b.iter()).map(|(x, y)| *x + y).collect())
++	//OLD
++    //Ok(a.iter().zip(b.iter()).map(|(x, y)| *x + y).collect())
++    Ok(a.par_iter().zip(b.par_iter()).map(|(x, y)| *x + y).collect())
+ }
+ 
+ pub fn vec_sub<F: PrimeField>(a: &[F], b: &[F]) -> Result<Vec<F>, Error> {
+@@ -87,15 +87,21 @@
+             b.len(),
+         ));
+     }
+-    Ok(a.iter().zip(b.iter()).map(|(x, y)| *x - y).collect())
++	//old 
++	//Ok(a.iter().zip(b.iter()).map(|(x, y)| *x - y).collect())
++    Ok(a.par_iter().zip(b.par_iter()).map(|(x, y)| *x - y).collect())
+ }
+ 
+ pub fn vec_scalar_mul<F: PrimeField>(vec: &[F], c: &F) -> Vec<F> {
+-    vec.iter().map(|a| *a * c).collect()
++	//OLD version
++    //vec.iter().map(|a| *a * c).collect()
++    vec.par_iter().map(|a| *a * c).collect()
+ }
+ 
+ pub fn is_zero_vec<F: PrimeField>(vec: &[F]) -> bool {
+-    vec.iter().all(|a| a.is_zero())
++	//OLD
++    //vec.iter().all(|a| a.is_zero())
++    vec.par_iter().all(|a| a.is_zero())
+ }
+ 
+ pub fn mat_vec_mul_dense<F: PrimeField>(M: &[Vec<F>], z: &[F]) -> Result<Vec<F>, Error> {
+@@ -129,12 +135,26 @@
+             z.len(),
+         ));
+     }
+-    let mut res = vec![F::zero(); M.n_rows];
+-    for (row_i, row) in M.coeffs.iter().enumerate() {
++    //for (row_i, row) in M.coeffs.iter().enumerate() {
++	//use rayon instead: BORA paper author
++    /* 
++		OLD code:
++		let mut res = vec![F::zero(); M.n_rows];
++    	for (row_i, row) in M.coeffs.iter().enumerate(){
++        	for &(value, col_i) in row.iter() {
++            	res[row_i] += value * z[col_i];
++        	}
++    	};
++	*/
++	// NEW version 
++    let res = M.coeffs.par_iter().map(|row| {
++		let mut res = F::zero();
+         for &(value, col_i) in row.iter() {
+-            res[row_i] += value * z[col_i];
++            res += value * z[col_i];
+         }
+-    }
++		res
++    }).collect::<Vec<F>>();
++	assert!(res.len()==M.n_rows);
+     Ok(res)
+ }
+ 
+@@ -160,14 +180,20 @@
+             b.len(),
+         ));
+     }
+-    Ok(cfg_iter!(a).zip(b).map(|(a, b)| *a * b).collect())
++	//Old version
++    //Ok(cfg_iter!(a).zip(b).map(|(a, b)| *a * b).collect())
++	//parallel 
++    Ok(a.par_iter().zip(b.par_iter()).map(|(a, b)| *a * b).collect())
+ }
+ 
+ /// returns the interpolated polynomial of degree=v.len().next_power_of_two(), which passes through all
+ /// the given elements of v.
+ pub fn poly_from_vec<F: PrimeField>(v: Vec<F>) -> Result<DensePolynomial<F>, Error> {
++/* CHANGE TO DIRECLTY BUILDING THE DensePolynomial
+     let D = GeneralEvaluationDomain::<F>::new(v.len()).ok_or(Error::NewDomainFail)?;
+     Ok(Evaluations::from_vec_and_domain(v, D).interpolate())
++	*/
++	Ok( DensePolynomial::from_coefficients_vec(v) )
+ }
+ 
+ #[cfg(test)]
+--- a/solidity-verifiers/Cargo.toml
++++ b/solidity-verifiers/Cargo.toml
+@@ -29,7 +29,6 @@
+ ark-grumpkin = {version="0.4.0", features=["r1cs"]}
+ rand = "0.8.5"
+ folding-schemes = { path = "../folding-schemes/", features=["light-test"]}
+-noname = { git = "https://github.com/dmpierre/noname" }
+ 
+ [features]
+ default = ["parallel"]
+@@ -44,11 +43,3 @@
+ [[example]]
+ name = "full_flow"
+ path = "../examples/full_flow.rs"
+-
+-[[example]]
+-name = "circom_full_flow"
+-path = "../examples/circom_full_flow.rs"
+-
+-[[example]]
+-name = "noname_full_flow"
+-path = "../examples/noname_full_flow.rs"
+--- a/solidity-verifiers/src/verifiers/nova_cyclefold.rs
++++ b/solidity-verifiers/src/verifiers/nova_cyclefold.rs
+@@ -323,7 +323,7 @@
+                 poseidon_config,
+                 f_circuit.clone(),
+             );
+-        let nova_params = NOVA::preprocess(&mut rng, &prep_param).unwrap();
++        let nova_params = NOVA::preprocess(&mut rng, &prep_param, 0).unwrap();
+         let nova = NOVA::init(
+             &nova_params,
+             f_circuit.clone(),

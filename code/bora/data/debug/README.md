@@ -61,11 +61,10 @@ and `small_multi_dnf_set/config_dfa/`. Start there.
 
 ## What is deliberately NOT tracked
 
-`.gitignore` in this folder untracks seven scratch subdirectories that no
-code path reads as an input; the tests that need them recreate them (for
-example `t602_probe_scratch_*` is a WRITE target that
-`debug_probes/probe_t602.rs` regenerates). A fresh checkout will not have
-them and does not need them.
+`.gitignore` in this folder untracks scratch subdirectories that no code
+path reads as an input; the tests that need them recreate them (for example
+`t965/` is a WRITE target that the T965 tests regenerate). A fresh checkout
+will not have them and does not need them.
 
 It also carries the opposite kind of rule. `test1.bin`, `sed/simple/*.txt`
 and `dfa/simple/*.txt` are re-included with `!` overrides because blanket

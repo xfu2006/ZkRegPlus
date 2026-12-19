@@ -37,12 +37,11 @@ still run without TeX; only the final PDF compile fails.
 The runners force `RUSTFLAGS="-C link-args=-fuse-ld=lld -Awarnings"`.
 Install `lld` (part of `INSTALL.py --toolchain`'s apt set).
 
-## Compile-time OOM on the full (non-light) build
+## The `light-test` feature in `crates/zkregplus/Cargo.toml`
 
-The default build uses the `light-test` feature. The commented full
-dependency line in `crates/zkregplus/Cargo.toml` needs **~250 GB RAM**.
-Do not switch it for reproduction — every menu item uses the shipped
-configuration.
+This cargo feature has no effect on BORA, so there is nothing to switch.
+The runtime flag `b_light_test` selects the decider: light in dry runs,
+complete in full runs. `PAPER_DATA.py` sets it through the run mode.
 
 ## `PREFLIGHT: NUMA split disabled; one unpinned process per leaf`
 

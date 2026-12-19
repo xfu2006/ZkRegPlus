@@ -26,7 +26,3 @@ pub mod fingerprint;
 /// paper-data support functions (perc-driven dataset thinning, Q2
 /// lookup-composition report), sibling to zkp_driver.
 pub mod bora_data_driver;
-/// Internal investigation probes (T601-C / T602 / T9906).  All are
-/// `#[cfg(test)]`-gated and are not part of any paper result's golden
-/// path; see `debug_probes/mod.rs`.
-pub mod debug_probes;

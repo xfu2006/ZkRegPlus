@@ -9,9 +9,8 @@
 # tracked; the 17 that remain are all read by the Rust test suite and
 # must stay.
 #
-# t602_probe_scratch_* are WRITE targets -- probe_t602.rs regenerates them
-# via create_smaller_config(), which fs::create_dir_all()s the directory,
-# so neither the files nor the folder needs to ship.
+# t602_probe_scratch_* were WRITE targets of a probe that is now deleted.
+# An old local working tree may still have them.
 
 full_debug/
 gandcrab_repro/
@@ -45,7 +44,7 @@ watson_seg5/
 !dfa/simple/*.txt
 
 # t965/<name>/ are WRITE targets of the T965 tests (create_dir_all +
-# build_test_db), like t602_probe_scratch_*.
+# build_test_db).
 t965/
 # t962/<name>/ is the WRITE target of the T962 DFA tests (dfa_adv.rs).
 t962/

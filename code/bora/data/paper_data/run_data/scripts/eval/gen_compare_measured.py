@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 # ----------------------------------
 # Designed by the paper author; function implementation by Claude Code 4.8.
+# Code reviewed and audited by the author; the generated table was manually
+# verified by the paper author.
 # ----------------------------------
 """Generate the measured comparison table of Sec. 6.5 (W203, OD27).
 

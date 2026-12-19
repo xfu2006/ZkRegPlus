@@ -20,6 +20,46 @@ paths under `vendor/dependency/`:
 **add pairing support in R1CS** for BN254/Grumpkin (needed by the Groth16
 decider and the cyclefold circuits here), on top of arkworks v0.4.0, without
 pulling in unrelated post-v0.4.0 changes that would break compatibility.
+Their edits, against the upstream commit they start from:
+
+**`ark-r1cs-std`**, from
+[winderica/r1cs-std](https://github.com/winderica/r1cs-std) at `8e71ee5`
+(branch `cherry-pick`: v0.4.0 plus the zero-point fixes #124 and #126).
+
+- New `src/pairing/bn/mod.rs` and
+  `src/groups/curves/short_weierstrass/bn/mod.rs`: the pairing gadget for BN
+  curves, adapted from the upstream `bls12` modules. The Miller loop follows
+  `ATE_LOOP_COUNT` and adds the two Frobenius line steps of BN curves. The
+  final exponentiation is Algorithm 10 of
+  [ePrint 2015/192](https://eprint.iacr.org/2015/192.pdf). Both modules are
+  registered in the three parent `mod.rs` files.
+- `src/fields/fp/mod.rs`: `add` and `mul` build the same linear combinations
+  directly, without repeated `lc!()` sums. This is faster and does not change
+  the value of any row. New `is_zero_adv`: the same three constraints as
+  `is_zero`, but the caller supplies the inverse as a hint. A wrong hint cannot
+  give a wrong result.
+- `src/bits/boolean.rs`: the booleanity constraint `(1 - a) * a = 0` is built
+  directly in the same way. New helper `new_boolean_witness`.
+- Build only: `src/lib.rs` no longer turns warnings into errors, three
+  redundant `borrow()` calls are gone (`short_weierstrass/mod.rs`,
+  `twisted_edwards/mod.rs`), and the `[profile.*]` sections are removed from
+  `Cargo.toml`.
+
+**`ark-bn254` and `ark-grumpkin`**, from
+[arnaucube/ark-curves-cherry-picked](https://github.com/arnaucube/ark-curves-cherry-picked)
+at `5d56cc2` (branch `cherry-pick`).
+
+- `bn254/src/constraints/pairing.rs` is new: it defines `PairingVar` for BN254
+  on top of the `bn` gadget above, with a bilinearity test.
+- `grumpkin/src/curves/mod.rs`: `is_in_correct_subgroup_assuming_on_curve`
+  always returns `true`. **This is safe.** Grumpkin has prime order (cofactor
+  1), so every point on the curve is in the group, and the stock check
+  `[order]P == 0` can never fail. The curve equation is still checked
+  separately, by `is_on_curve`. Only the cost of the redundant scalar
+  multiplication goes away.
+- `Cargo.toml` files of `bn254`, `bls12_377` and `curve-constraint-tests`:
+  `ark-r1cs-std` points to the local fork. The other curves in this directory
+  are unused upstream copies.
 
 `ark-relations` is the exception: it is **hand-edited in the constraint-system
 core and none of it is about pairings**. Every measurement in the paper is
@@ -90,10 +130,60 @@ forked at commit `21ff3cf1ab825dd1c741cf0f028ac5934ef0f19d`. It **adds the
 `vendor/sonobe_mod/folding-schemes/src/folding/foldpot/` — a modified
 SuperNova + CycleFold with lookups (Hab22 / CQ / Mangrove).
 
-`crates/zkregplus` depends on `folding-schemes` by path, with the
-`light-test` feature by default. Switching to the full (non-light) build
-is the commented dependency line in `crates/zkregplus/Cargo.toml` and
-requires ~250 GB RAM.
+**Edits to upstream files.** Everything outside `foldpot/` is in
+[`sonobe_mod.patch`](sonobe_mod.patch), a patch against the commit above. It
+contains every changed line. To rebuild this fork from a clean copy:
+
+```bash
+git clone https://github.com/privacy-scaling-explorations/sonobe
+cd sonobe && git checkout 21ff3cf1ab825dd1c741cf0f028ac5934ef0f19d
+git apply --whitespace=nowarn <bora>/vendor/sonobe_mod.patch
+rm -r folding-schemes/src/frontend/{circom,noname} \
+      examples/{circom,noname}_full_flow.rs      # see "License-compliance removal"
+cp -r <bora>/vendor/sonobe_mod/folding-schemes/src/folding/foldpot \
+      folding-schemes/src/folding/
+```
+
+The result equals `vendor/sonobe_mod/`. The edits, with paths under
+`folding-schemes/src/`:
+
+- `commitment/pedersen.rs`: key generators are derived by hashing a public tag
+  (`setup_tagged`), so nobody knows a discrete-log relation among them. New
+  `FixedBasePedersenGadget` checks a commitment under a constant key with about
+  545 constraints per 256-bit scalar instead of 1,574. New `trim_pp` (a prefix
+  of the key) and `pkey_in_affine`.
+- `commitment/kzg.rs`: `setup` skips the key parts that are never used, which
+  saves memory. `prove_with_challenge` divides by `X - z` with synthetic
+  division. New `batch_prove_with_challenge` opens a random combination of
+  polynomials at one point.
+- `folding/circuits/nonnative/uint.rs`: `enforce_equal_unaligned` groups limbs
+  only while the carry cannot wrap around the native field (`carry_lifts`, test
+  `test_t1016_carry_cap`). Our tighter limb bounds need this check: the upstream
+  grouping could then take one limb too many, which would be unsound. The
+  quotient width in the congruence check is rounded up to whole limbs, so the
+  circuit shape does not depend on small changes of the bounds. New
+  `constant_exact` and `new_variable_with_bits`. An empty matrix row gives one
+  zero limb.
+- `utils/vec.rs`: vector and matrix operations run in parallel.
+  **`poly_from_vec` now reads its input as coefficients**, upstream reads it as
+  evaluations and interpolates. The upstream Nova decider circuit still
+  interpolates, so it does not match this change. BORA does not use it.
+- `folding/circuits/mod.rs`: `CF2` is now the curve's base field, as the pairing
+  gadget needs. For BN254 and Grumpkin this is the same field as before. The old
+  definition is kept as `CF3`.
+- `folding/circuits/nonnative/affine.rs`: new `value()`, and
+  `nonnative_affine_to_field_elements` is public.
+- `lib.rs`, `folding/nova/`, `folding/circuits/cyclefold.rs`, `commitment/mod.rs`,
+  `commitment/ipa.rs`, the examples and `solidity-verifiers/`: API changes only.
+  `preprocess` takes a job id, `instances` and `verify` carry an optional
+  CyclePair instance, and there are two new error types.
+- `folding/mod.rs`: the `hypernova` and `protogalaxy` modules are turned off,
+  BORA does not use them.
+
+**Light and complete decider.** The `light-test` cargo feature has no effect on
+BORA. Only the upstream Nova decider reads it. The runtime flag `b_light_test`
+selects the decider: light in dry runs, complete in full runs. No rebuild is
+needed.
 
 Note: `folding-schemes` also has a path dependency on the workspace
 `utils` crate (`../../../crates/utils`).

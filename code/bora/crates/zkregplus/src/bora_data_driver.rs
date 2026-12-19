@@ -6882,11 +6882,11 @@ pub mod tests_bora_data_driver {
 		let _ = fs::remove_dir_all(&dir);
 	}
 
-	/// small_full_snark -- the Rust side of PAPER_DATA.py menu #2.
+	/// small_full_snark -- a small sample with one full SNARK per job.
 	///
 	/// A deliberate COPY of zkp_driver's small_par_full_snark rather than a
 	/// call into it: that function belongs to another workstream, and this
-	/// menu entry must not change meaning when it is retuned there. Keep the
+	/// test must not change meaning when it is retuned there. Keep the
 	/// capacities below in sync if small_data_par is ever retuned.
 	///
 	/// Two differences from the original:
@@ -6898,7 +6898,7 @@ pub mod tests_bora_data_driver {
 	///     the same `cargo test` process can leave it true, which would
 	///     silently turn this into a folding-only run that emits no proof.
 	///
-	/// The three flags ARE the definition of this entry -- fold for real,
+	/// The three flags ARE the definition of this test -- fold for real,
 	/// full decider, four proofs, one at a time.
 	fn small_full_snark(b_check_lkup: bool) {
 		use crate::circs::cp_mapper::CpCapacity;
@@ -6971,7 +6971,7 @@ pub mod tests_bora_data_driver {
 		);
 	}
 
-	/// PAPER_DATA.py menu #2 selects this by exact path:
+	/// Not used by PAPER_DATA.py. Run it by exact path:
 	/// `cargo test -p zkregplus --release -- \
 	///   bora_data_driver::tests_bora_data_driver::test_small_full_snark \
 	///   --exact --nocapture`

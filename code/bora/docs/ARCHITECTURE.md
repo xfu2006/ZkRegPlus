@@ -82,7 +82,7 @@ Generators live in `data/paper_data/run_data/scripts/eval/`, run by
 | App. C.4, Table 9 (tab:dna-reef-bora) | Reef baseline on Dna | `data/src_sig/chr17_variants/scripts/` (Reef) | `dna_reef_bora.py` |
 | App. D.4, Table 10 (tab:zombie-data) | Zombie per arm, same-sample timing | `data/src_sig/ms_dlp/scripts/` (Zombie) | `gen_zombie_table.py` |
 | §6.5 (tab:compare-measured) | measured Reef/Zombie vs BORA | reuses the two extractors above + `same_dlp.tgz` | `gen_compare_measured.py` |
-| §6.1 ("99k lines of code") | author-owned Rust LOC | `crates/`, plus the FoldPot include list under `vendor/` | `count_loc.py` (prints a tally; writes no `figs/` fragment) |
+| §6.1 ("115k lines of code") | author-owned Rust LOC | `crates/`, plus the FoldPot include list under `vendor/` | `count_loc.py` (prints a tally; writes no `figs/` fragment) |
 | App. C.1 (dataset preprocessing) | Dlp corpus screening funnel | step 1 `data/src_sig/ms_dlp/scripts/eval_dlp.py` (RE2 screen); step 2 `zkp_driver::tests_zkp_driver::gen_email_corpus_for_full_dlp` | — (not run by `--run figs`; result ships as `data/paper_data/dlp/cfg/corpus.stat`) |
 
 **Terminology.** Paper **SDE** (Single-Thread Distance Encoding) ≡ code
@@ -91,3 +91,7 @@ Critical Pattern** (never commit-and-prove). The ZK framework crate is
 `crates/zkregplus/`; the problem it solves is **zk-BuNR** (bulk regex
 zero-knowledge non-match). Paper **discharge** ≡
 `data_processor::discharge_prover` (non-ZK), re-verified in-circuit.
+
+**Internal labels.** `DEBUG USE` lines are diagnostics, off by default. Tags
+such as T965 or ALL_T1013 in comments are internal task numbers. `jet1tb` in
+folder names is the server that ran the experiments.
