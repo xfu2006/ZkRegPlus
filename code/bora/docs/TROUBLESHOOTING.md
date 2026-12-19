@@ -15,7 +15,8 @@ echo 'vm.max_map_count=1073741824' | sudo tee \
 ```
 
 No root? `export ZKR_SKIP_MAP_COUNT_CHECK=1` bypasses the gate — safe
-for `small`/`figs`, but a full run will hit the failure below.
+only for `figs`. A dry run may hit the failure below, and a full run
+will.
 `ZKR_VM_MAX_MAP_COUNT=<n>` overrides the target.
 
 ## `memory allocation of ... bytes failed` / SIGABRT with RAM free

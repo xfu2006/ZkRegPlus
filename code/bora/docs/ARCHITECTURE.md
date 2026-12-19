@@ -5,7 +5,7 @@
 **Entry points.** Everything the paper reports runs through
 `scripts/PAPER_DATA.py`, which spawns the Rust binary
 `crates/zkregplus/examples/bora_cli.rs` (full/scale/report leaves) or a
-`cargo test` target (the `small*` items). `bora_cli` is a thin argv
+`cargo test` target (the `dlp_corpus` item). `bora_cli` is a thin argv
 dispatcher. 
 
 For verification of tool, run the Python driver.
@@ -49,9 +49,10 @@ parameterization.
 ### Data directory (`data/`)
 
 `src_sig/` signature sources + baseline scripts; `samples/` scan
-targets (installed corpora); `small_data_set/` the in-tree demo;
-`debug/` pre-baked full-run configs; `cache/` DFA/key caches (not in
-git); `paper_data/` recorded runs + the table generators below.
+targets (installed corpora); `debug/` in-tree test data (such as
+`small_data_set/`) and pre-baked full-run configs; `cache/` DFA/key
+caches (not in git); `paper_data/` recorded runs + the table generators
+below.
 
 ## B. Paper -> code map
 

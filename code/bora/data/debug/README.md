@@ -49,7 +49,7 @@ Note that `data/src_sig/clamav/debug/` is a *different*, unrelated folder.
 | Group | Subdirectories (tracked files) | Role |
 |---|---|---|
 | Full-scale run inputs | `full_par_set` (57), `full_clamav` (46), `full_dlp_sample` (41), `full_data_set` (22), `full_clam_bisect` (2) | pre-baked signature DBs and scan configs for the paper's full runs; `full_clamav/config/main.dat` is the ClamAV base read by the full-scale Rust test |
-| Laptop-scale inputs | `small_data_set2` (29), `small_data_set` (28), `small_email` (16), `small_dna` (9), `small_multi_dnf_set` (7) | what the fast demo and the quick unit tests read |
+| Laptop-scale inputs | `small_data_set2` (29), `small_data_set` (28), `small_email` (16), `small_dna` (9), `small_multi_dnf_set` (7) | what the small unit tests read |
 | Targeted regression cases | `sed` (24), `clam_hard_set` (15), `dlp_hard_set` (12), `neo_hard_set` (8), `dfa` (5), `neo_hard_aggr_set` (2) | deliberately hard inputs pinned to specific gadget behaviour, read by `gadgets/{compute_sig_adv,discharge_adv,discharge_adv_neo,fsm_adv,dfa_adv}.rs` and `zkp_driver.rs` |
 | Environment probe | `numa_probe` (1) | the corpus *builder* for the NUMA-pinning check; no corpus ships |
 

@@ -7,10 +7,10 @@
 # C (leaf registry) -> B (sequencer) -> A (CLI/menu), landing shared
 # infra first with stub leaves before any leaf gets a real
 # implementation.
-# TOP_CHOICES holds 11 tops but the menu -- and `--list`, which prints
-# the same thing -- shows only the first 6: the five debug/tuner tops
+# TOP_CHOICES holds 9 tops but the menu -- and `--list`, which prints
+# the same thing -- shows only the first 4: the five debug/tuner tops
 # named in HIDDEN_TOPS stay hidden yet reachable, as `--run <key>` and
-# as their unchanged numeric shortcuts 7..11.  The full-run costs the
+# as their numeric shortcuts 5..9.  The full-run costs the
 # menu quotes come from FULL_COST (~160 h == ~6.7 d run in sequence,
 # ~952 GB peak, set by zombie).
 # Prepared by Opus 5 under guidance of paper authors.
@@ -548,7 +548,7 @@ def check_thp():
 
 
 def neo_env(b_show_dropped=False):
-    """The one env builder for bora_cli and small's cargo-test spawns:
+    """The one env builder for bora_cli and the cargo-test spawns:
     os.environ minus every ZKR_* (neo is argv-only; ~90 legacy env
     knobs must not leak in) except NEO_ENV_PASS, RUSTFLAGS forced for
     deterministic builds, MIMALLOC_ALLOW_THP forced from --thp."""
@@ -1616,7 +1616,7 @@ def ensure_vma(target):
     # Quit HERE, not hours in.  Rust re-checks per job with the exact
     # packed-field count (foldpot/driver.rs:2686) but only AFTER the
     # DB build, and it has FALSE-PASSED (52,544 est vs >1M actual on
-    # small_full_snark, 512GB box, 2026-08-13) -- so this floor is the
+    # test_small_full_snark, 512GB box, 2026-08-13) -- so this floor is the
     # gate that has to hold.  One floor covers every menu item;
     # measured needs by `32768 + n_jobs*max_job_fields*16`:
     #   full_dlp  474,624,000   (8 jobs)
@@ -1687,7 +1687,7 @@ def _preflight(plan):
     failure lands on the terminal.  A missing input file aborts (nonzero
     rc); a failed numactl probe only degrades the run to one unpinned
     process per leaf.  The vm.max_map_count raise is main()'s, not this
-    gate's -- three tops never reach here."""
+    gate's -- the NO_ITEM_TOPS never reach here."""
     global _NUMA_PROBE_OK
     ok, reasons = check_required_files(plan_required_files(plan))
     if not ok:
@@ -5274,30 +5274,6 @@ DRY_COST = [
     ("dlp_corpus", "Dlp corpus regen", 2.0, 2.5, " build check"),
 ]
 
-# small_full_snark is MEASURED, not dry -- a real 4-job fold plus a full
-# decider.  Source is the run's own trailer (PAPER_DATA_WALL_CLOCK_S /
-# PAPER_DATA_PEAK_RSS_GIB, rc 0, 2026-08-14, 512 GB machine), NOT
-# the log's "RAM: nnn GB" lines: those topped out at 327 GB and under-
-# report the tree-wide peak by ~106 GiB because they sample only at step
-# boundaries.  433 GiB is ~91 percent of a 512 GB box, so this entry is
-# marginal there -- it aborted mid-decider on 2026-08-13 and completed
-# on the retry.  Units match DRY_COST (GiB, printed as GB).
-SNARK_COST_MIN = 113.4     # 6804.8 s, whole leaf including cargo build
-SNARK_COST_GIB = 433.2     # tree-wide peak RSS across the 4 jobs
-
-# small is MEASURED too, from the runner's own trailer on the
-# 2026-08-26 demo run: `small: rc=0 wall=80s peak_rss=3.0GB`.  The wall
-# is the LEAF wall -- 80.2 s, log open to last write -- against 34.7 s
-# of `=== ALL JOBS ===`; the remainder is the cargo build check, the DB
-# build and teardown, and a reviewer's clock sees the leaf wall.
-# peak_rss is the runner's metered tree RSS, which is why it sits BELOW
-# the run log's "RAM: 7 GB" step samples: those are virtual_mem
-# (foldpot/utils.rs), not RSS.  Quoted from a LAPTOP on purpose -- this
-# entry exists to be runnable anywhere, so a laptop figure is the
-# honest one to advertise.
-SMALL_COST_MIN = 1.3       # 80 s leaf wall
-SMALL_COST_GIB = 3.0       # runner-metered tree peak
-
 
 def _fmt_min(m):
     """9.0 -> '9', 2.5 -> '2.5' (no trailing .0 in the menu)."""
@@ -5407,21 +5383,14 @@ def full_rollup_tag():
 
 
 TOP_CHOICES = [
-    ("small", "small data %s"
-               % _cost_tag(SMALL_COST_MIN, SMALL_COST_GIB,
-                           lead="measured ")),
-    ("small_full_snark", "small sample, one full SNARK proof %s"
-                         % _cost_tag(SNARK_COST_MIN, SNARK_COST_GIB,
-                                     lead="measured ")),
     ("dry_run", "dry_run %s" % _cost_tag(*dry_total(), lead="")),
     ("full_run", "full_run %s" % full_rollup_tag()),
-    # clean sits at #5 BY REQUEST (2026-08-14), renumbering figs to #6.
     ("clean", "clean generated data (raw_data/*, pdf/*)"),
     ("figs", "generate list of figures"),
     # 69801 debug probes (2026-08-15).  HIDDEN from the menu (see
     # HIDDEN_TOPS) but still in the list: reach them as
-    # `--run dna_debug` / `--run dna_debug_full`, or as the unchanged
-    # numeric shortcuts 7 and 8.  Both arm the decider instrumentation
+    # `--run dna_debug` / `--run dna_debug_full`, or as the numeric
+    # shortcuts 5 and 6.  Both arm the decider instrumentation
     # and stop after the main snark (no CyclePair phase).
     ("dna_debug", "dna DEBUG probes (small fold, FULL-WIDTH non-light "
                   "decider, ~1.5h)"),
@@ -5429,14 +5398,14 @@ TOP_CHOICES = [
                        "after main snark, ~5h)"),
     # small_full_dlp (2026-08-17).  HIDDEN from the menu (see
     # HIDDEN_TOPS); reach it as `--run small_full_dlp` or as shortcut
-    # 9.  Deliberately NOT a JOB_SPECS leaf -- a leaf would be
+    # 7.  Deliberately NOT a JOB_SPECS leaf -- a leaf would be
     # reachable from `full_run --items all`, and this entry must never
     # alter a full_run.  It writes nothing into raw_data/.
     ("small_full_dlp", "small_full_dlp (ENTIRE dlp DB, ~5% corpus + "
                        "hard core, FOLD COST ONLY, ~8.5h/~230GB)"),
     # V101 (2026-08-17): the whole tuner test suite in ONE unattended
     # run.  HIDDEN from the menu (see HIDDEN_TOPS); reach it as
-    # `--run v101` or as shortcut 10.  NOT a JOB_SPECS leaf --
+    # `--run v101` or as shortcut 8.  NOT a JOB_SPECS leaf --
     # `full_run --items all` must never reach it, it writes nothing
     # into raw_data/.
     ("v101", "V101 tuner test suite (all tests, unattended, self-"
@@ -5444,7 +5413,7 @@ TOP_CHOICES = [
              "/tmp/bora/v101/V101_PROGRESS.txt, verdict + "
              "V101_BUNDLE.tgz beside it)"),
     # scale_ab (2026-08-20).  HIDDEN from the menu (see HIDDEN_TOPS);
-    # reach it as `--run scale_ab` or as shortcut 11.  NOT a JOB_SPECS
+    # reach it as `--run scale_ab` or as shortcut 9.  NOT a JOB_SPECS
     # leaf -- `full_run --items all` must never reach it -- and it
     # writes only scale_data_*_v1/_v2.tgz, so the bundles the scale
     # figure reads are untouched.
@@ -5459,7 +5428,7 @@ TOP_CHOICES = [
 # argparse choices are all unchanged, and `--items all` still cannot
 # reach them (none is a JOB_SPECS leaf).  Held as KEYS rather than a
 # count so a rename fails the selftest loudly instead of silently
-# hiding a neighbouring row, and so a 12th entry is visible by
+# hiding a neighbouring row, and so a new entry is visible by
 # default.
 HIDDEN_TOPS = ("dna_debug", "dna_debug_full", "small_full_dlp",
                "v101", "scale_ab")
@@ -5513,9 +5482,8 @@ def _parse_items(items):
     return corpus_first(keys)
 
 
-NO_ITEM_TOPS = ("small", "figs", "small_full_snark", "clean",
-                "dna_debug", "dna_debug_full", "small_full_dlp",
-                "v101", "scale_ab")
+NO_ITEM_TOPS = ("figs", "clean", "dna_debug", "dna_debug_full",
+                "small_full_dlp", "v101", "scale_ab")
 
 
 def resolve_plan(run, items):
@@ -6059,92 +6027,6 @@ def go_background():
 
 
 # =====================================================================
-# Layer A -- small (menu #1: small_data demo / basic test)
-# =====================================================================
-
-SMALL_TEST = "zkp_driver::tests_zkp_driver::test_zkreg_main"
-SMALL_REPORT = os.path.join(REPO, "data", "small_data_set",
-                             "reports", "report.dat")
-
-
-def run_small():
-    """Menu item #1: one-process cargo test of the small_data_set
-    end-to-end ZK proof (~80 s leaf wall, ~3 GB metered peak RSS; the
-    log's own "RAM: 7 GB" samples are virtual_mem, not RSS).
-    Foreground like figs -- far too short to be worth daemonizing."""
-    ctx = JobHandle("small", "demo")
-    ctx.note("mode=small_data (single proc)")
-    ctx.reports.append(SMALL_REPORT)
-    rc = run_rust_single(ctx, SMALL_TEST, neo_env())
-    res = ctx.finish(rc)
-    log("small: rc=%d wall=%ds peak_rss=%.1fGB" % (
-        res.rc, int(res.wall_s), res.peak_rss_gb))
-    if res.failed:
-        log("small: FAILED -- triage: %s" % res.triage_tgz)
-        return 1
-    if os.path.isfile(SMALL_REPORT):
-        log("small: report -> %s" % SMALL_REPORT)
-    return 0
-
-
-# =====================================================================
-# Layer A -- small_full_snark (menu #2: small sample, one full
-# SNARK proof)
-# =====================================================================
-
-# Same small_data_set config and capacities as small_data_par (the
-# 4-parallel-job small sample), but with the decider run for real.  The
-# three flags that define this entry are Rust GlobalConfig fields
-# (crates/utils/src/consts.rs), NOT env vars or CLI args, and they are
-# set in small_full_snark() in crates/zkregplus/src/bora_data_driver.rs
-# -- a deliberate COPY of zkp_driver's small_par_full_snark, so retuning
-# that one cannot silently change this menu entry:
-#   b_light_test   = false  -- nothing in the decider circuit is elided
-#   b_folding_only = false  -- a proof IS produced after the folding
-#   b_one_proof    = false  -- every job folds and proves (T952)
-# Selecting the Rust test that sets them is the same mechanism menu #1
-# uses for SMALL_TEST; neo_env() strips every ZKR_* knob, so nothing
-# from the operator's shell can override the three.
-SMALL_SNARK_TEST = ("bora_data_driver::tests_bora_data_driver::"
-                     "test_small_full_snark")
-SMALL_SNARK_REPORT = os.path.join(REPO, "data", "small_data_set",
-                                   "reports", "report.dat")
-
-
-def run_small_full_snark():
-    """Menu item #2: one-process cargo test of the small_data_par
-    config that folds every job and then emits one complete SNARK
-    proof per job (T952), with no light-test elision.  The
-    caller has already daemonized, so this runs with stdio on
-    /dev/null: the operator follows CURRENT_JOB.log (repointed by
-    run_rust_single) and SUMMARY.log.  CURRENT_JOB.log gains a trailer
-    carrying peak RSS and wall clock once the run finishes."""
-    ctx = JobHandle("small_snark", "full_snark")
-    ctx.note("mode=small_full_snark (single proc; b_light_test="
-             "false, b_folding_only=false, b_one_proof=false)")
-    ctx.reports.append(SMALL_SNARK_REPORT)
-    run_log = ctx.log_path("run")
-    rc = run_rust_single(ctx, SMALL_SNARK_TEST, neo_env())
-    res = ctx.finish(rc)
-    # After finish(): the trailer must not be visible to the fail scan,
-    # and res is where peak_rss_gb / wall_s become final.
-    append_run_trailer(run_log, res)
-    _summary_line("%-4s   small_full_snark rc=%s wall=%ds "
-                  "peak_rss=%.1fGB idle=%ds/%ds" % (
-                      "FAIL" if res.failed else "OK", res.rc,
-                      int(res.wall_s), res.peak_rss_gb,
-                      int(res.peak_idle_s), STALL_S))
-    log("small_full_snark: peak RSS and wall clock -> %s"
-        % CURRENT_JOB_LOG)
-    if res.failed:
-        log("small_full_snark: FAILED -- triage: %s"
-            % res.triage_tgz)
-        return 1
-    log("small_full_snark: report -> %s" % SMALL_SNARK_REPORT)
-    return 0
-
-
-# =====================================================================
 # Layer A -- small_full_dlp (hidden top: DLP fold cost on a small
 # corpus with the FULL database)
 # =====================================================================
@@ -6408,7 +6290,7 @@ def _v101_now():
 def _v101_mem_avail_gb():
     """MemAvailable in GB, 0.0 if unreadable.  Used as a PRECONDITION
     for dec_big: a production-width clam decider is priced at hundreds
-    of GB (small_full_snark measured 433 GiB and aborted mid-decider
+    of GB (test_small_full_snark measured 433 GiB and aborted mid-decider
     once at 512 GB), so it must not start on a box that cannot hold
     it."""
     try:
@@ -8010,7 +7892,7 @@ def v101_report(t0, deadline, run_dir, results, veh, model):
     return "\n".join(L)
 
 # =====================================================================
-# Layer A -- clean (menu #5) + figs (menu #6)
+# Layer A -- clean (menu #3) + figs (menu #4)
 # =====================================================================
 
 RUN_DATA_DIR = os.path.join(REPO, "data", "paper_data", "run_data")
@@ -8054,7 +7936,7 @@ def _wipe_generated(root):
     return n, b
 
 
-CLEAN_PROMPTS = 5      # R4: how many confirmations menu #5 demands
+CLEAN_PROMPTS = 5      # R4: how many confirmations menu #3 demands
 
 
 def _confirm_clean(ask=input):
@@ -8079,7 +7961,7 @@ def _confirm_clean(ask=input):
 
 
 def run_clean():
-    """Menu item #5: delete the PROJECT's generated run data -- every
+    """Menu item #3: delete the PROJECT's generated run data -- every
     file under raw_data/ (jet1tb, any_server, failed_tgz, ...) and
     pdf/, keeping the git-tracked marker files and their dirs.  Both
     roots derive from REPO, so the paper tree cannot be touched.
@@ -8132,7 +8014,7 @@ def stage_corpus_tgz():
 
 
 def run_figs(server=None):
-    """Menu item #6: regenerate every figs/*.tex fragment from whatever
+    """Menu item #4: regenerate every figs/*.tex fragment from whatever
     is currently in raw_data/ (RUNALL.sh tolerates per-generator
     failures -- an ungenerated table just keeps its prior content),
     then compile list_figures.pdf. Runs in the foreground: this takes
@@ -8236,10 +8118,10 @@ def main():
         return run_final_pack(args.items)
 
     # vm.max_map_count for EVERY top, raised here and NOT in _preflight:
-    # small / figs / small_full_snark return before that gate, so a box
+    # figs / small_full_dlp / v101 return before that gate, so a box
     # at the kernel default hits the mimalloc VMA ceiling as "memory
     # allocation of N bytes failed" / SIGABRT with RAM still free
-    # (small_full_snark, 512GB box, 2026-08-13).  Rust's own check
+    # (test_small_full_snark, 512GB box, 2026-08-13).  Rust's own check
     # (foldpot/driver.rs:2467) sizes off packed fields and false-passed
     # it at 52,544 est vs >1M actual.  Earliest point with a tty for sudo.
     ensure_cargo_path()
@@ -8324,11 +8206,6 @@ def main():
         if SAME_ONLY:
             restricted_run_banner()    # DLP_T1001
 
-    if plan.top == "small":
-        if args.plan_only:
-            return 0
-        return run_small()
-
     if plan.top == "clean":
         if args.plan_only:
             return 0
@@ -8343,7 +8220,7 @@ def main():
         if args.plan_only:
             return 0
         mode = "dry" if plan.top == "dna_debug" else "full"
-        # Both modes detach like small_full_snark: the leaf dumps
+        # Both modes detach like small_full_dlp: the leaf dumps
         # everything to SUMMARY.log / DNA_DEBUG_VERDICT.txt / the
         # bundle tgz, so no terminal needs to stay attached.
         ts = _ts()
@@ -8359,26 +8236,6 @@ def main():
         go_background()
         install_signal_handlers()
         return run_dna_debug(mode)
-
-    if plan.top == "small_full_snark":
-        if args.plan_only:
-            return 0
-        # Unlike small/figs this runs for hours, so it detaches like the
-        # sequenced tops do.  Only ONE process runs, so there is no
-        # part2 log to advertise.  run_rust_single() repoints
-        # CURRENT_JOB.log and the leaf writes SUMMARY.log, so nothing is
-        # lost when stdio goes to /dev/null.
-        ts = _ts()
-        print("[paper_data %s] detaching into the background "
-              "(%s)." % (ts, logout_note()))
-        print("[paper_data %s]   summary log:    tail -F %s"
-              % (ts, SUMMARY_LOG))
-        print("[paper_data %s]   current job:    tail -F %s"
-              % (ts, CURRENT_JOB_LOG))
-        sys.stdout.flush()
-        go_background()
-        install_signal_handlers()
-        return run_small_full_snark()
 
     if plan.top == "v101":
         if args.plan_only:
@@ -8434,8 +8291,8 @@ def main():
     if plan.top == "small_full_dlp":
         if args.plan_only:
             return 0
-        # Hours long and single-process, so it detaches exactly like
-        # small_full_snark: one CURRENT_JOB.log, no part2.
+        # Hours long and single-process, so it detaches:
+        # one CURRENT_JOB.log, no part2.
         ts = _ts()
         print("[paper_data %s] detaching into the background "
               "(%s)." % (ts, logout_note()))
@@ -12226,7 +12083,7 @@ class RunFigsTest(unittest.TestCase):
             with mock.patch.object(_MOD, "DRY_RAW", True):   # ALL_T1020
                 _REAL_FIGS_AFTER_RUN(_P("dry_run"))
             _REAL_FIGS_AFTER_RUN(_P("full_run"))
-            _REAL_FIGS_AFTER_RUN(_P("small"))
+            _REAL_FIGS_AFTER_RUN(_P("figs"))
             self.assertEqual(rf.call_count, 2)
             self.assertIn("list_figures.dry.pdf", sl.call_args_list[0].args[0])
             self.assertIn("list_figures.pdf", sl.call_args_list[1].args[0])
@@ -12351,7 +12208,7 @@ class RunCleanTest(unittest.TestCase):
 
 
 class CleanGateTest(unittest.TestCase):
-    """R4: menu #5 announces 5 prompts and needs all of them."""
+    """R4: menu #3 announces 5 prompts and needs all of them."""
 
     def _ask(self, answers):
         it = iter(answers)
@@ -12461,8 +12318,8 @@ class HiddenTopsTest(unittest.TestCase):
             self.assertEqual(ap.parse_args(["--run", k]).run, k)
 
     def test_menu_omits_hidden_rows_but_keeps_the_numbering(self):
-        """Every visible row keeps the exact slot it had before the
-        hide; every hidden row is absent."""
+        """Every visible row keeps its TOP_CHOICES slot and every
+        hidden row is absent."""
         buf = io.StringIO()
         with mock.patch("sys.stdout", buf):
             _show_menu()
@@ -12476,12 +12333,12 @@ class HiddenTopsTest(unittest.TestCase):
 
 
 class CleanTopResolutionTest(unittest.TestCase):
-    def test_clean_needs_no_items_and_sits_at_5(self):
-        """clean resolves top-only, and holds menu slot 5 by request."""
+    def test_clean_needs_no_items_and_sits_at_3(self):
+        """clean resolves top-only, and holds menu slot 3."""
         self.assertEqual(resolve_plan("clean", None),
                           ResolvedPlan("clean", None, []))
         self.assertEqual([k for k, _ in TOP_CHOICES].index("clean") + 1,
-                         5)
+                         3)
 
 
 class DryCostRollupTest(unittest.TestCase):
@@ -12565,83 +12422,10 @@ class DryCostRollupTest(unittest.TestCase):
         self.assertEqual(_full_tag(5.2, None), "[full ~5.2h]")
         self.assertEqual(_full_tag(None, None), "[full: not measured]")
 
-    def test_small_label_is_measured_not_dry(self):
-        """Menu #1 quotes its own run trailer, like menu #2, so a
-        reviewer can size the demo before starting it."""
-        label = dict(TOP_CHOICES)["small"]
-        self.assertIn("[measured ~1.3min, ~3.0GB]", label)
-        self.assertNotIn("dry", label)
-
-    def test_snark_label_is_measured_not_dry(self):
-        """Menu #2 quotes its own run trailer, so its tag must say
-        measured and must never read as one of the dry estimates."""
-        label = dict(TOP_CHOICES)["small_full_snark"]
-        self.assertIn("[measured ~113.4min, ~433.2GB]", label)
-        self.assertNotIn("dry", label)
-
     def test_every_leaf_key_has_a_cost_row(self):
         """DRY_COST is the single source of the leaf order and keys."""
         self.assertEqual([c[0] for c in DRY_COST], _LEAF_KEYS)
         self.assertEqual(sorted(_LEAF_KEYS), sorted(JOB_SPECS))
-
-
-class RunSmallTest(unittest.TestCase):
-    def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.tmp.cleanup)
-        patches = [
-            mock.patch.object(_MOD, "JOB_LOG_DIR",
-                               os.path.join(self.tmp.name, "logs")),
-            mock.patch.object(_MOD, "FAILED_TGZ_DIR",
-                               os.path.join(self.tmp.name, "failed_tgz")),
-            mock.patch.object(_MOD, "LOGS_DIR",
-                               os.path.join(self.tmp.name, "job_logs")),
-        ]
-        for p in patches:
-            p.start()
-            self.addCleanup(p.stop)
-        os.makedirs(os.path.join(self.tmp.name, "job_logs"))
-        self.seen = {}
-
-    def _capture(self, rc):
-        """run_rust_single stand-in: records its args, returns rc."""
-        def fake(ctx, test_path, env):
-            self.seen.update(ctx=ctx, test=test_path, env=env)
-            return rc
-        return fake
-
-    def test_success_launches_small_test_and_returns_zero(self):
-        """rc=0 runs SMALL_TEST through run_rust_single and exits 0."""
-        with mock.patch.object(_MOD, "run_rust_single",
-                                side_effect=self._capture(0)):
-            self.assertEqual(run_small(), 0)
-        self.assertEqual(self.seen["test"], SMALL_TEST)
-        self.assertEqual(self.seen["ctx"].key, "small")
-
-    def test_env_carries_no_zkr_knobs(self):
-        """small spawns via neo_env, so a ZKR_* in the caller's shell
-        never reaches the legacy small_data path."""
-        with mock.patch.dict(os.environ, {"ZKR_DLP_PCT": "50"}), \
-             mock.patch.object(_MOD, "run_rust_single",
-                                side_effect=self._capture(0)):
-            run_small()
-        self.assertFalse([k for k in self.seen["env"]
-                           if k.startswith("ZKR_")])
-
-    def test_report_registered_for_the_failure_bundle(self):
-        """SMALL_REPORT lands on ctx.reports so a failed run packs it."""
-        with mock.patch.object(_MOD, "run_rust_single",
-                                side_effect=self._capture(0)):
-            run_small()
-        self.assertIn(SMALL_REPORT, self.seen["ctx"].reports)
-
-    def test_failure_returns_one_and_packs_triage(self):
-        """rc!=0 exits 1 and leaves a triage tgz behind."""
-        with mock.patch.object(_MOD, "run_rust_single",
-                                side_effect=self._capture(3)):
-            self.assertEqual(run_small(), 1)
-        self.assertTrue(glob.glob(os.path.join(
-            self.tmp.name, "failed_tgz", "*.tgz")))
 
 
 class CheckRequiredFilesTest(unittest.TestCase):
@@ -13140,9 +12924,7 @@ class InstallSignalHandlersTest(unittest.TestCase):
 
 
 class ResolvePlanTest(unittest.TestCase):
-    def test_small_and_figs_need_no_items(self):
-        self.assertEqual(resolve_plan("small", None),
-                          ResolvedPlan("small", None, []))
+    def test_figs_needs_no_items(self):
         self.assertEqual(resolve_plan("figs", None),
                           ResolvedPlan("figs", None, []))
 
@@ -13202,7 +12984,7 @@ class BuildArgparserTest(unittest.TestCase):
         self.assertFalse(args.plan_only)
 
     def test_dry_run_flag_maps_to_plan_only(self):
-        args = build_argparser().parse_args(["--dry-run", "--run", "small"])
+        args = build_argparser().parse_args(["--dry-run", "--run", "figs"])
         self.assertTrue(args.plan_only)
 
 
@@ -13234,7 +13016,7 @@ class OptInOptionsTest(unittest.TestCase):
                                      leaf_keys=list(_LEAF_KEYS)),
                         ResolvedPlan(top="full_run", mode="full",
                                      leaf_keys=["dna"]),
-                        ResolvedPlan(top="small", mode=None,
+                        ResolvedPlan(top="figs", mode=None,
                                      leaf_keys=[])):
                 self.assertIn("REFUSED", half_refusal(bad))
 
@@ -13265,9 +13047,10 @@ class FlagLiteralsTest(unittest.TestCase):
 
 class InteractiveSelectTest(unittest.TestCase):
     def test_top_level_only(self):
-        with mock.patch("builtins.input", side_effect=["1"]):
+        n = [k for k, _ in TOP_CHOICES].index("figs") + 1
+        with mock.patch("builtins.input", side_effect=[str(n)]):
             plan = interactive_select()
-        self.assertEqual(plan, ResolvedPlan("small", None, []))
+        self.assertEqual(plan, ResolvedPlan("figs", None, []))
 
     def test_submenu_selection(self):
         # Derive the digit from TOP_CHOICES rather than hard-coding it: this
@@ -13283,7 +13066,7 @@ class InteractiveSelectTest(unittest.TestCase):
     def test_default_choices_on_blank_input(self):
         with mock.patch("builtins.input", side_effect=["", ""]):
             plan = interactive_select()
-        self.assertEqual(plan.top, "small")
+        self.assertEqual(plan, ResolvedPlan("dry_run", "dry", ["dlp"]))
 
     def test_invalid_top_choice_rejected(self):
         """One past the last menu slot exits.  Derived, not hard-coded:
@@ -13333,12 +13116,16 @@ class MainTest(unittest.TestCase):
                               os.path.join(self.tmp.name, "raw_data"))
         r.start()
         self.addCleanup(r.stop)
+        # main() sets DRY_RAW: restore it for the tests that follow.
+        d = mock.patch.object(_MOD, "DRY_RAW", False)
+        d.start()
+        self.addCleanup(d.stop)
 
     def _seed_summary(self):
         """A stale FAIL line from an earlier run, as SUMMARY.log would
         really hold it."""
         with open(_MOD.SUMMARY_LOG, "w") as f:
-            f.write("[11:44:18] FAIL   small_full_snark rc=101\n")
+            f.write("[11:44:18] FAIL   small_full_dlp rc=101\n")
 
     def test_list_flag_prints_and_returns(self):
         self._seed_summary()
@@ -13352,14 +13139,14 @@ class MainTest(unittest.TestCase):
         """A real launch truncates SUMMARY.log and stamps NEW RUN, so an
         earlier run's FAIL cannot be read as the current state."""
         self._seed_summary()
-        with mock.patch("sys.argv", ["prog", "--run", "small"]), \
-             mock.patch.object(_MOD, "run_small", return_value=0):
+        with mock.patch("sys.argv", ["prog", "--run", "figs"]), \
+             mock.patch.object(_MOD, "run_figs", return_value=0):
             self.assertEqual(main(), 0)
         with open(_MOD.SUMMARY_LOG) as f:
             txt = f.read()
         self.assertNotIn("rc=101", txt)
         self.assertIn("=== NEW RUN", txt)
-        self.assertIn("| small |", txt)
+        self.assertIn("| figs |", txt)
         # the banner must not join the per-leaf START scan (:1785).
         self.assertEqual(re.findall(r"START\s+(\S+)", txt), [])
 
@@ -13368,13 +13155,13 @@ class MainTest(unittest.TestCase):
         last real run's record."""
         self._seed_summary()
         with mock.patch("sys.argv",
-                         ["prog", "--dry-run", "--run", "small"]):
+                         ["prog", "--dry-run", "--run", "figs"]):
             self.assertEqual(main(), 0)
         with open(_MOD.SUMMARY_LOG) as f:
             self.assertIn("rc=101", f.read())
 
     def test_every_top_raises_vma_before_dispatch(self):
-        """Every menu top asks for VMA_TARGET, including the three that
+        """Every menu top asks for VMA_TARGET, including those that
         return before _preflight()."""
         for top, _ in TOP_CHOICES:
             argv = ["prog", "--dry-run", "--run", top]
@@ -13385,24 +13172,8 @@ class MainTest(unittest.TestCase):
                 self.assertEqual(main(), 0)
                 self.vma.assert_called_once_with(VMA_TARGET)
 
-    def test_small_dispatch_calls_run_small_no_backgrounding(self):
-        """--run small runs in the foreground, like figs."""
-        with mock.patch("sys.argv", ["prog", "--run", "small"]), \
-             mock.patch.object(_MOD, "go_background") as gb, \
-             mock.patch.object(_MOD, "run_small", return_value=0) as rs:
-            self.assertEqual(main(), 0)
-            gb.assert_not_called()
-            rs.assert_called_once()
-
-    def test_small_plan_only_skips_run_small(self):
-        """--dry-run --run small prints the plan and spawns nothing."""
-        with mock.patch("sys.argv",
-                         ["prog", "--dry-run", "--run", "small"]), \
-             mock.patch.object(_MOD, "run_small") as rs:
-            self.assertEqual(main(), 0)
-            rs.assert_not_called()
-
     def test_figs_dispatch_calls_run_figs(self):
+        """--run figs runs in the foreground."""
         with mock.patch("sys.argv", ["prog", "--run", "figs"]), \
              mock.patch.object(_MOD, "go_background") as gb, \
              mock.patch.object(_MOD, "run_figs", return_value=0) as rf:
@@ -15365,7 +15136,7 @@ class SamePlanCheckTest(unittest.TestCase):
             for plan in (self._plan("dry_run", "dlp"),
                          self._plan("full_run", "dlp,zombie"),
                          self._plan("full_run", "clam"),
-                         resolve_plan("small", None)):
+                         resolve_plan("figs", None)):
                 with self.subTest(plan=plan):
                     self.assertIn("needs --run full_run --items dlp",
                                   same_plan_check(plan))
@@ -15557,7 +15328,7 @@ class SameScopeTest(unittest.TestCase):
 
     def test_only_zombie_dry_full_plans(self):
         for plan in (resolve_plan("full_run", "dlp,dna"),
-                     resolve_plan("small", None)):
+                     resolve_plan("figs", None)):
             r, run, ex, orf = self._go("monitored", plan=plan)
             self.assertIsNone(r)
             orf.assert_not_called()
@@ -17106,7 +16877,7 @@ class TmpBindTest(unittest.TestCase):
         b.assert_not_called()
 
     def test_run_lock_held_from_probe_to_last_mount(self):
-        """W1: no other invocation (--final_pack, small, figs, clean or a
+        """W1: no other invocation (--final_pack, figs, clean or a
         second run) can take RUN_LOCK while the copy and mounts run."""
         seen = {}
         def bind(*a):

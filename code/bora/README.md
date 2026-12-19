@@ -59,12 +59,17 @@ and figures. Needs `pdflatex`.
 
 ### Step 2 — laptop-scale runs of the system itself
 
+**Minimal working example.**
+
 ```bash
-python3 scripts/PAPER_DATA.py --run small
+python3 scripts/PAPER_DATA.py --run dry_run --items dlp
 ```
 
-End-to-end ZK proof over the in-tree `small_data_set` (~1.3 min leaf
-wall, ~3-4 GB RSS).
+The whole pipeline, from the rule database to the final proof, on about
+25 DLP rules and 100 e-mails (cost in the table below). It needs the
+`email` data pack and runs in the background. Follow it with
+`tail -F /tmp/bora/SUMMARY.log`. The line `OK     dlp` means that it
+passed, `FAIL   dlp` that it failed (see section 6).
 
 **Dry run — the whole pipeline, thinned.**
 
@@ -81,9 +86,13 @@ step 1 PDF is never replaced. Use step 3 for the reported results. Dry runs,
 scale sweeps and tests fold with the lookup check off, so their final
 proofs print `verdict=UNBOUND` and bind neither the lookup table nor
 the words (the paper runs, with the check on, print `verdict=PASS`).
+The `dlp`, `dna` and `clam` dry runs also use a light decider, which
+leaves out the check of the last folding step and the CycleFold and
+CyclePair checks. The full runs of these three use the complete decider.
 
-One leaf at a time: `--items dlp`, several with `--items dlp,clam`, or
-pick from the menu (`python3 scripts/PAPER_DATA.py`, then `dry_run`).
+For a small experiment, run only the items you need: one with
+`--items dlp`, several with `--items dlp,clam`, or pick from the menu
+(`python3 scripts/PAPER_DATA.py`, then `dry_run`).
 
 | `--items` | Leaf | Dry cost | Needs `--data` |
 |-----------|------|----------|----------------|
@@ -107,7 +116,7 @@ python3 scripts/PAPER_DATA.py --run full_run --items A
 
 All ten leaves in sequence (`dlp_corpus` first): **~6.3 days wall,
 up to 952 GB peak RSS.** The run self-detaches and survives
-logout; follow it with `tail -f /tmp/bora/SUMMARY.log` (verdicts) and
+logout; follow it with `tail -F /tmp/bora/SUMMARY.log` (verdicts) and
 `tail -F /tmp/bora/CURRENT_JOB.log` (live leaf). The `dlp` leaf can
 log nothing for hours. This is normal. One failing leaf does
 not stop the rest — see section 6. At the end the run rebuilds
@@ -145,7 +154,6 @@ RSS are derived provisioning floors, not metered peaks.
 | Command | Paper artifact (label) | `--data` | Cost | Result file |
 |---------|------------------------|----------|------|-------------|
 | `--run figs` | Tables 1-11 + Fig. 8, all labels | `paper_data` | ~1 min | `data/paper_data/pdf/list_figures.pdf` |
-| `--run small` | — (demo only) | — (in-tree) | 1.3 min / 3-4 GB | console + `/tmp/bora/SUMMARY.log` |
 | `full_run --items dna` | Table 3 Dna col (`tbl:overall-perf`), T8 Dna (`tbl:component-cost`), T9 BORA cells (`tab:dna-reef-bora`), T4 (`tab:compare-all`) | `dna` | 5.8 h / 529 GB | `R/jet1tb/full_dna.tgz` |
 | `full_run --items clam` | Table 3 Mal col, T8 Mal, T4 | `binexec` | 23.6 h / ~900 GB | `R/jet1tb/full_clam.part{1,2}.tgz` |
 | `full_run --items dlp` | Table 3 Dlp col, T8 Dlp, T11 BORA basis (`tab:compare-zombie-bora`), T4 | `email` | 58.6 h / ~700 GB | `R/jet1tb/full_dlp.part{1,2}.tgz` |
@@ -190,17 +198,16 @@ as expected, not guaranteed.
 - `vm.max_map_count`: every run raises this kernel knob (target
   1,073,741,824) and **aborts** below it — full runs exhaust the stock
   65,530 otherwise. Without root, `export ZKR_SKIP_MAP_COUNT_CHECK=1`
-  bypasses the gate (safe for `small`/`figs`, risky for full runs). See
+  bypasses the gate (safe only for `figs`). See
   `docs/TROUBLESHOOTING.md`.
 
 **Hardware** (measured 2026-08; per-leaf detail in section 2):
 
 | Step | Example | Wall | Peak RSS |
 |------|---------|------|----------|
-| demo (laptop) | `small` | ~1.3 min | ~3-4 GB |
+| minimal example | `dry_run --items dlp` | 2.4 min | 6.5 GB |
 | pipeline smoke test | `dry_run --items A` | ~2 h | ~30 GB |
 | ------------------- | ---------------------- | ------------------- | -------- |
-| mid-scale SNARK | `small_full_snark` | ~113 min | ~433 GB |
 | cheapest full leaf | `full_run --items dna` | 5.8 h | 529 GB |
 | largest full leaf | `full_run --items zombie` | 44.4 h | 952 GB |
 | all 10 full leaves | `full_run --items A` | ~151 h (sequential) | 952 GB |
