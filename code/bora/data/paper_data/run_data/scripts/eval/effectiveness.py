@@ -96,6 +96,24 @@ def parse(dump: str):
 
 
 # ---------------------------- merging ------------------------------------
+def drop_dlp_readme(dump: str, datasets: dict, size_buckets: dict) -> None:
+    """data/samples/email/README.md (174 B) is in the Dlp scan list but is not
+    an email. Drop it exactly when it is the only file of its size bucket."""
+    m = re.search(r"Dlp -- flen=(\d+) .*\n.*files: 1 .*\n.*\n"
+                  r"sample 1: fname: data/samples/email/README\.md ", dump)
+    if not m:
+        assert "email/README.md" not in dump, "README.md shares a size bucket"
+        return
+    b = next(b for b in size_buckets["Dlp"] if b["flen"] == int(m.group(1)))
+    size_buckets["Dlp"].remove(b)
+    d = datasets["Dlp"]
+    d["files"] -= b["files"]
+    d["pairs"] -= b["total_sigs"] * b["files"]
+    for k in TIERS:
+        d[f"{k}_n"] -= b[f"{k}_n"]
+        d[k] = 100.0 * d[f"{k}_n"] / d["pairs"]
+
+
 def merge_to_4(buckets: list) -> list:
     """Group the sorted flen buckets into 4 contiguous bins on the log-size
     axis, choosing bin boundaries so each bin holds a roughly equal *file
@@ -232,8 +250,9 @@ def build_size_table(buckets: list) -> str:
 
 def main() -> None:
     try:
-        datasets, size_buckets = parse(
-            any_server_file("eval_effective.txt").read_text())
+        dump = any_server_file("eval_effective.txt").read_text()
+        datasets, size_buckets = parse(dump)
+        drop_dlp_readme(dump, datasets, size_buckets)
     except OSError as e:
         print(f"MISSING eval_effective.txt: {e}")
         datasets, size_buckets = {}, {}
